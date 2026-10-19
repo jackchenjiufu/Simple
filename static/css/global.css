@@ -1447,6 +1447,79 @@ uni-scroll-view ::-webkit-scrollbar { display: none; }
   border-bottom: 1rpx solid transparent;
 }
 
+/* ---------- 图片网格：一行 6 张，图下显示命中百分比 ---------- */
+.apnl .grid {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  padding: 20rpx 12rpx 4rpx;
+}
+
+.apnl .cell {
+  width: 16.6667%;
+  box-sizing: border-box;
+  padding: 0 5rpx 16rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+/* 正方形缩略图：用 padding-bottom:100% 撑高度，兼容老 webview */
+.apnl .cell-box {
+  position: relative;
+  width: 100%;
+  height: 0;
+  padding-bottom: 100%;
+  border-radius: 12rpx;
+  overflow: hidden;
+  background: #edf0f4;
+}
+
+.apnl .cell-img,
+.apnl .cell-ph {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.apnl .cell-ph {
+  background: #edf0f4;
+}
+
+.apnl .cell-pct {
+  width: 100%;
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  line-height: 1.2;
+  text-align: center;
+  font-weight: 600;
+  color: #2563eb;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.apnl .cell-hv {
+  opacity: 0.82;
+}
+
+.apnl .cell-off .cell-img {
+  filter: grayscale(100%);
+  opacity: 0.55;
+}
+
+.apnl .cell-off .cell-pct {
+  color: #94a3b8;
+  font-weight: 500;
+}
+
+.apnl .cell-off .cell-ph {
+  background: #f1f4f8;
+}
+
 .apnl .it-hv {
   background: #f7f8fa;
 }

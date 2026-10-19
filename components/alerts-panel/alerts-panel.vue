@@ -104,30 +104,29 @@
               <view class="sec-a" :class="{ 'sec-a-hl': g.key === 'pending' }">{{ g.items.length }} 条</view>
             </view>
             <view class="card">
-              <view
-                v-for="(it, i) in g.items"
-                :key="g.key + '-' + (it.id !== undefined && it.id !== null ? it.id : i)"
-                class="it"
-                :class="{ 'it-off': g.dim, last: i === g.items.length - 1 }"
-                hover-class="it-hv"
-                :hover-stay-time="60"
-                @tap="openDetail(it, g.key)"
-              >
-                <view class="thumb">
-                  <image
-                    v-if="thumbOf(it)"
-                    class="thumb-img"
-                    :src="thumbOf(it)"
-                    mode="aspectFill"
-                    @error="onImgError(it)"
-                  />
-                  <view v-else class="thumb-ph"></view>
+              <!-- 图片横排：一行 6 张，图片下方显示命中百分比 -->
+              <view class="grid">
+                <view
+                  v-for="(it, i) in g.items"
+                  :key="g.key + '-' + (it.id !== undefined && it.id !== null ? it.id : i)"
+                  class="cell"
+                  :class="{ 'cell-off': g.dim }"
+                  hover-class="cell-hv"
+                  :hover-stay-time="60"
+                  @tap="openDetail(it, g.key)"
+                >
+                  <view class="cell-box">
+                    <image
+                      v-if="thumbOf(it)"
+                      class="cell-img"
+                      :src="thumbOf(it)"
+                      mode="aspectFill"
+                      @error="onImgError(it)"
+                    />
+                    <view v-else class="cell-ph"></view>
+                  </view>
+                  <view class="cell-pct">{{ scorePct(it.score) }}</view>
                 </view>
-                <view class="it-main">
-                  <view class="it-t">{{ timeOf(it.ts) }} · {{ kindText(it.kind) }}</view>
-                  <view class="it-s">{{ it.channel || '未知通道' }} · {{ pushedText(it) }}</view>
-                </view>
-                <view class="it-score">{{ scorePct(it.score) }}</view>
               </view>
             </view>
           </view>
