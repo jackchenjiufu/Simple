@@ -73,6 +73,26 @@ export class MonitorController {
     return ok('获取成功', await this.monitor.stats(Number(days) || 7));
   }
 
+  // ---------- 开关控制（数字量 4 入 4 出模块） ----------
+
+  @UseGuards(MonitorGuard)
+  @Get('io/status')
+  async ioStatus() {
+    return ok('获取成功', await this.monitor.ioStatus());
+  }
+
+  @UseGuards(MonitorGuard)
+  @Post('io/output')
+  async ioOutput(@Body() body: { ch?: number; on?: boolean }) {
+    return ok('已下发', await this.monitor.ioOutput(Number(body?.ch), !!body?.on));
+  }
+
+  @UseGuards(MonitorGuard)
+  @Post('io/all')
+  async ioAll(@Body() body: { on?: boolean }) {
+    return ok('已下发', await this.monitor.ioAll(!!body?.on));
+  }
+
   // ---------- 仪表板（数据取自 Grafana / Prometheus） ----------
 
   @UseGuards(MonitorGuard)
@@ -104,8 +124,16 @@ export class MonitorController {
 
   @UseGuards(MonitorGuard)
   @Get('alerts')
-  async alerts(@Query('limit') limit = '50', @Query('since') since?: string) {
-    return ok('获取成功', await this.monitor.alertList(Number(limit) || 50, since));
+  async alerts(
+    @Query('limit') limit = '50',
+    @Query('since') since?: string,
+    @Query('status') status?: string,
+    @Query('today') today?: string,
+  ) {
+    return ok(
+      '获取成功',
+      await this.monitor.alertList(Number(limit) || 50, since, status, String(today || '') === '1'),
+    );
   }
 
   @UseGuards(MonitorGuard)

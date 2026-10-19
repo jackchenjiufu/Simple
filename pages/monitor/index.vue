@@ -160,7 +160,7 @@
 
     <!-- 告警（同页第二个页签）：直接铺开全量内容，不跳独立的告警页 -->
     <block v-else-if="tab === 'alerts'">
-      <AlertsPanel ref="alertsPanel" />
+      <AlertsPanel ref="alertsPanel" @counts="onPanelCounts" />
 
       <view class="card nav">
         <view class="nav-row" hover-class="nav-hv" :hover-stay-time="60" @tap="goPush">
@@ -747,6 +747,7 @@ async function load(silent, quiet) {
   dateText.value = today();
   try {
     data.value = await fetchOverview();
+    pendingOverride.value = null; // 新总览数据到了，角标回到服务端口径
     lastAt.value = Date.now();
     return true;
   } catch (e) {
@@ -1539,7 +1540,15 @@ const list = computed(() => (Array.isArray(services.value.list) ? services.value
 const alerts = computed(() => (data.value && data.value.alerts) || {});
 const todayTotal = computed(() => Number(alerts.value.today_total) || 0);
 const todayHuman = computed(() => Number(alerts.value.today_human) || 0);
-const todayPending = computed(() => Number(alerts.value.today_pending) || 0);
+// 告警面板裁决后会抛上最新计数，优先用它（否则导航角标要等下一次总览刷新才变）
+const pendingOverride = ref(null);
+const todayPending = computed(() => {
+  if (pendingOverride.value !== null) return pendingOverride.value;
+  return Number(alerts.value.today_pending) || 0;
+});
+function onPanelCounts(c) {
+  if (c && typeof c.pending === 'number') pendingOverride.value = c.pending;
+}
 
 // 「已过滤」优先直接读后端字段 today_filtered；
 // 老接口没有该字段时兜底 = 命中 - 真人 - 待裁决，负值归零

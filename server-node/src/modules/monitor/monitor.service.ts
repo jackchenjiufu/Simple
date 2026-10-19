@@ -226,11 +226,37 @@ export class MonitorService {
 
   // ---------------- 告警 ----------------
 
-  async alertList(limit = 50, since?: string): Promise<Array<Record<string, unknown>>> {
-    const n = Math.min(Math.max(Number(limit) || 50, 1), 200);
-    const [rows] = since
-      ? await db.query('SELECT * FROM hub_alert_events WHERE ts > ? ORDER BY ts DESC LIMIT ?', [since, n])
-      : await db.query('SELECT * FROM hub_alert_events ORDER BY ts DESC LIMIT ?', [n]);
+  /**
+   * 告警列表。
+   * status: pending=待裁决 / human=真人 / filtered=非真人（other、unknown 等）
+   * today:  true 时只取今天
+   * 说明：App 的「待裁决」必须能全量拉到，否则列表只取最新 N 条时，
+   *        较早的待裁决永远看不到、也裁决不掉，角标数量就永远清零不了。
+   */
+  async alertList(
+    limit = 50,
+    since?: string,
+    status?: string,
+    today = false,
+  ): Promise<Array<Record<string, unknown>>> {
+    const n = Math.min(Math.max(Number(limit) || 50, 1), 500);
+    const where: string[] = [];
+    const args: unknown[] = [];
+    if (since) {
+      where.push('ts > ?');
+      args.push(since);
+    }
+    if (today) where.push('DATE(ts) = CURDATE()');
+    const st = String(status || '').trim();
+    if (st === 'pending') where.push(`kind = 'pending'`);
+    else if (st === 'human') where.push(`kind = 'human'`);
+    else if (st === 'filtered') where.push(`kind NOT IN ('pending','human')`);
+    const sql =
+      'SELECT * FROM hub_alert_events' +
+      (where.length ? ' WHERE ' + where.join(' AND ') : '') +
+      ' ORDER BY ts DESC LIMIT ?';
+    args.push(n);
+    const [rows] = await db.query(sql, args);
     return rows as Array<Record<string, unknown>>;
   }
 

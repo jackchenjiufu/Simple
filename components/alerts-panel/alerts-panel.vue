@@ -263,6 +263,9 @@ function metaOf(it) {
 }
 
 export default {
+  name: 'AlertsPanel',
+  // 裁决后把今日计数抛给父页面，导航角标跟着减
+  emits: ['counts'],
   data() {
     return {
       loading: false,
@@ -415,13 +418,31 @@ export default {
       if (!this.ready) this.loading = true;
       this.error = '';
       try {
-        // A: 拉宽到后端上限 200，避免「待裁决」记录被 50 条时间窗挤出列表
-        const [s, l, ch] = await Promise.all([fetchAlertStats(7), fetchAlerts(200), fetchAlertChannels()]);
+        // 待裁决必须全量拉（后端 limit 上限 500 且只取今天），
+        // 否则只按「最新 200 条」时间窗拉，较早的待裁决看不到也裁决不掉，
+        // 表现就是「裁决完了角标还在、列表里还显示」。
+        // 真人/已过滤只取最近 100 条做回顾，不必全量。
+        const [s, pend, recent, ch] = await Promise.all([
+          fetchAlertStats(7),
+          fetchAlerts(500, '', 'pending', true),
+          fetchAlerts(100),
+          fetchAlertChannels(),
+        ]);
         this.stats = s && typeof s === 'object' ? s : { today: {}, daily: [] };
-        this.list = Array.isArray(l) ? l : [];
+        const seen = {};
+        const merged = [];
+        [].concat(Array.isArray(pend) ? pend : [], Array.isArray(recent) ? recent : []).forEach((it) => {
+          const id = it && it.id;
+          if (id === undefined || id === null || seen[id]) return;
+          seen[id] = 1;
+          merged.push(it);
+        });
+        merged.sort((a, b) => String((b && b.ts) || '').localeCompare(String((a && a.ts) || '')));
+        this.list = merged;
         this.chanList = Array.isArray(ch) ? ch : [];
         // 选中的通道若已不存在，回到「全部」
         if (this.chan && this.channels.indexOf(this.chan) < 0) this.chan = '';
+        this.emitCounts();
       } catch (e) {
         this.error = (e && e.message) || '网络错误';
       } finally {
@@ -429,10 +450,40 @@ export default {
         this.ready = true;
       }
     },
+    /** 把今日计数抛给父页面（导航角标用），避免裁决后角标不跟着减 */
+    emitCounts() {
+      const t = this.today || {};
+      this.$emit('counts', {
+        pending: num(t.pending),
+        human: num(t.human),
+        total: num(t.total),
+        filtered: num(t.filtered),
+      });
+    },
+    /** 静默补拉待裁决：裁决/撤销后保持列表与数据库一致 */
+    async reloadPending(quiet) {
+      try {
+        const pend = await fetchAlerts(500, '', 'pending', true);
+        const keep = this.list.filter((it) => String(it && it.kind) !== 'pending');
+        const seen = {};
+        const merged = [];
+        [].concat(Array.isArray(pend) ? pend : [], keep).forEach((it) => {
+          const id = it && it.id;
+          if (id === undefined || id === null || seen[id]) return;
+          seen[id] = 1;
+          merged.push(it);
+        });
+        merged.sort((a, b) => String((b && b.ts) || '').localeCompare(String((a && a.ts) || '')));
+        this.list = merged;
+      } catch (e) {
+        if (!quiet) uni.showToast({ title: (e && e.message) || '刷新失败', icon: 'none' });
+      }
+    },
     async reloadStats() {
       try {
         const s = await fetchAlertStats(7);
         this.stats = s && typeof s === 'object' ? s : { today: {}, daily: [] };
+        this.emitCounts();
       } catch (e) {
         // 统计刷新失败不阻塞裁决结果，但仍提示真实错误
         uni.showToast({ title: (e && e.message) || '统计刷新失败', icon: 'none' });
@@ -489,8 +540,12 @@ export default {
           it.kind = res.kind || 'pending';
           it.verdict = res.verdict || 'pending';
         }
-        await this.reloadStats();
+        // 裁决完就从当前列表里摘掉：用户的意思是「处理过的不该还占着一行」。
+        // 随后静默补拉待裁决（撤销时会重新出现），保证与数据库一致。
+        this.list = this.list.filter((x) => String(x && x.id) !== String(it.id));
         this.closeDetail();
+        await this.reloadStats();
+        this.reloadPending(true);
         uni.showToast({
           title: action === 'human' ? '已确认' : action === 'reject' ? '已过滤' : '已撤销',
           icon: 'none',

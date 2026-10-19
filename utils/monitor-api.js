@@ -39,6 +39,9 @@ export function ensureLogin() {
   return false;
 }
 
+/** 401 只跳一次登录页：告警面板一开就是 3 个并发请求，不防抖会连跳三次 */
+let authRedirecting = false;
+
 function buildQuery(q) {
   if (!q) return '';
   const s = String(q).replace(/^\?/, '');
@@ -69,8 +72,22 @@ async function api(method, path, data = null, opts = {}) {
           return;
         }
         if (res.statusCode === 401 || Number(body.code) === 401) {
+          // 🔴 必须连 isLoggedIn / isSuperAdmin 一起清：只删 token 的话，
+          //    reLaunch 到登录页后 login.vue 的 onLoad 看到 isLoggedIn 还在，
+          //    会立刻 switchTab 回首页 —— 表现就是「点告警自动跳回首页」，用户完全看不出需要重新登录。
           uni.removeStorageSync('token');
-          uni.reLaunch({ url: '/pages/auth/login' });
+          uni.removeStorageSync('isLoggedIn');
+          uni.removeStorageSync('isSuperAdmin');
+          if (!authRedirecting) {
+            authRedirecting = true;
+            uni.showToast({ title: '登录已失效，请重新登录', icon: 'none', duration: 1600 });
+            setTimeout(() => {
+              uni.reLaunch({ url: '/pages/auth/login' });
+              setTimeout(() => {
+                authRedirecting = false;
+              }, 1500);
+            }, 200);
+          }
           reject(new Error(body.message || '登录已失效，请重新登录'));
           return;
         }
@@ -93,12 +110,23 @@ export const probeServices = () => post('/services/probe', {});
 export const fetchServiceHistory = (id, hours = 24) => get(`/services/${id}/history`, `hours=${hours}`);
 
 /* ---------- 告警 ---------- */
-export const fetchAlerts = (limit = 50, since) =>
-  get('/alerts', `limit=${limit}${since ? `&since=${encodeURIComponent(since)}` : ''}`);
+export const fetchAlerts = (limit = 50, since, status, today) =>
+  get(
+    '/alerts',
+    `limit=${limit}` +
+      (since ? `&since=${encodeURIComponent(since)}` : '') +
+      (status ? `&status=${status}` : '') +
+      (today ? '&today=1' : ''),
+  );
 export const fetchAlertStats = (days = 7) => get('/alerts/stats', `days=${days}`);
 export const fetchAlertChannels = () => get('/alerts/channels');
 export const fetchAlertDetail = (id) => get(`/alerts/${id}`);
 export const setAlertVerdict = (id, action) => post(`/alerts/${id}/verdict`, { action });
+
+/* ---------- 开关控制（4 入 4 出数字量模块，经盒子 io-service） ---------- */
+export const fetchIoStatus = () => get('/io/status');
+export const setIoOutput = (ch, on) => post('/io/output', { ch, on });
+export const setIoAll = (on) => post('/io/all', { on });
 
 /* ---------- 仪表板（后端代理 Grafana，凭证不出服务端） ---------- */
 export const fetchDashboard = () => get('/dashboard');
