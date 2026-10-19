@@ -175,6 +175,8 @@
 
     <!-- 仪表板：数据取自 Grafana / Prometheus（后端代理，App 不持有 Grafana 凭证） -->
     <block v-else-if="tab === 'dashboard'">
+      <!-- tab-bleed：左右页边距对齐「工时管理」（24rpx） -->
+      <view class="tab-bleed">
       <view v-if="dashLoading" class="card empty">
         <text class="empty-t">正在读取 Grafana</text>
       </view>
@@ -501,6 +503,7 @@
           </view>
         </view>
       </block>
+      </view>
     </block>
 
     <!-- 视频：Jellyfin 内网直连（照网易爆米花：右上角 ＋ 添加源 → 海报墙 → 点开即播） -->
@@ -624,6 +627,8 @@
 
     <!-- 开关控制：4 路输入状态 + 4 路继电器输出（汇控 HK 数字量模块，经盒子 io-service） -->
     <block v-else-if="tab === 'io'">
+      <!-- tab-bleed：左右页边距对齐「工时管理」（24rpx） -->
+      <view class="tab-bleed">
       <view v-if="ioLoading && !ioOnline && !ioError" class="card empty">
         <text class="empty-t">正在读取设备</text>
       </view>
@@ -675,6 +680,7 @@
           </view>
         </view>
       </block>
+      </view>
     </block>
     <update-sheet />
   </view>
@@ -1718,6 +1724,11 @@ const lastCheckText = computed(() => {
   box-sizing: border-box;
   padding: 0 36rpx 60rpx;
   background: #f7f8fa;
+}
+
+/* 仪表板 / 开关控制：左右页边距同样对齐「工时管理」（24rpx） */
+.tab-bleed {
+  margin: 0 -12rpx;
 }
 
 /* 告警页签：卡片边距对齐「工时管理」页 —— 页面留白 24rpx、圆角 20rpx、
