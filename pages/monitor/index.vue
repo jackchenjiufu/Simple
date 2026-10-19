@@ -9,7 +9,7 @@
     <view class="sb-mask" :style="{ height: statusBar + 'px' }"></view>
 
     <!-- 顶部导航：与首页 nav-bar 同一套样式（白底 / 88rpx / 文字页签 + 下划线） -->
-    <view class="hd" :style="{ top: statusBar + 'px' }">
+    <view class="hd" :style="{ top: statusBar + 'px', paddingRight: hdPadRight + 'px' }">
       <view
         class="nav-item"
         :class="{ active: tab === 'overview' }"
@@ -160,12 +160,15 @@
 
     <!-- 告警（同页第二个页签）：直接铺开全量内容，不跳独立的告警页 -->
     <block v-else-if="tab === 'alerts'">
-      <AlertsPanel ref="alertsPanel" @counts="onPanelCounts" />
+      <!-- alerts-bleed：把内容向两侧撑出去，卡片更宽、图片更大 -->
+      <view class="alerts-bleed">
+        <AlertsPanel ref="alertsPanel" @counts="onPanelCounts" />
 
-      <view class="card nav">
-        <view class="nav-row" hover-class="nav-hv" :hover-stay-time="60" @tap="goPush">
-          <text class="nav-t">告警推送设置</text>
-          <text class="nav-a">›</text>
+        <view class="card nav">
+          <view class="nav-row" hover-class="nav-hv" :hover-stay-time="60" @tap="goPush">
+            <text class="nav-t">告警推送设置</text>
+            <text class="nav-a">›</text>
+          </view>
         </view>
       </view>
     </block>
@@ -732,6 +735,27 @@ const headGap = (() => {
   }
 })();
 
+// 小程序右上角胶囊（胶囊按钮）会盖住 .hd-right 的「上次检测」，这里给它让位。
+// 放在 onShow 里算：模块求值时机太早，部分平台拿不到胶囊坐标。
+const hdPadRight = ref(0);
+function calcHdPadRight() {
+  try {
+    let r = null;
+    if (typeof wx !== 'undefined' && typeof wx.getMenuButtonBoundingClientRect === 'function') {
+      r = wx.getMenuButtonBoundingClientRect();
+    } else if (typeof uni !== 'undefined' && typeof uni.getMenuButtonBoundingClientRect === 'function') {
+      r = uni.getMenuButtonBoundingClientRect();
+    }
+    const w = (uni.getSystemInfoSync && uni.getSystemInfoSync().windowWidth) || 0;
+    if (r && r.left && w) {
+      hdPadRight.value = Math.max(0, w - r.left + 8);
+      console.log('[hd] capsule', JSON.stringify(r), 'winW', w, 'pad', hdPadRight.value);
+    }
+  } catch (e) {
+    console.log('[hd] pad err', e && e.message);
+  }
+}
+
 function today() {
   const d = new Date();
   return `${d.getMonth() + 1}月${d.getDate()}日 ${WEEK[d.getDay()]}`;
@@ -817,6 +841,7 @@ async function runDetect(manual) {
 
 // 进入页面：只加载一次 + 起一个 60s 定时器，避免重复请求
 onShow(() => {
+  calcHdPadRight();
   // 监控页签仅超级管理员可见：非超管即便从别的入口进来也直接退回首页
   if (!guardMonitor()) return;
   load(!!data.value);
@@ -1693,6 +1718,18 @@ const lastCheckText = computed(() => {
   box-sizing: border-box;
   padding: 0 36rpx 60rpx;
   background: #f7f8fa;
+}
+
+/* 告警页签：左右留白与其他页签完全一致（继承 .page 的 36rpx），
+   只靠卡片自身的圆角/内边距/字号把「卡片感」做大，不改变对齐。 */
+.alerts-bleed {
+  margin: 0;
+}
+.alerts-bleed .nav-row {
+  padding: 34rpx 30rpx;
+}
+.alerts-bleed .nav-t {
+  font-size: 15px;
 }
 
 /* 状态栏遮罩：盖住 0~statusBar，滚动时内容不会钻到系统状态栏下面 */
