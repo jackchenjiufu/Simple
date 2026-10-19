@@ -1313,7 +1313,7 @@ uni-scroll-view ::-webkit-scrollbar { display: none; }
   display: flex;
   flex-direction: row;
   margin-top: 24rpx;
-  padding: 34rpx 8rpx;
+  padding: 30rpx 0;
 }
 
 .apnl .stat {
@@ -1356,7 +1356,7 @@ uni-scroll-view ::-webkit-scrollbar { display: none; }
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  margin: 44rpx 4rpx 20rpx;
+  margin: 36rpx 0 16rpx;
 }
 
 .apnl .sec-t {
@@ -1378,13 +1378,16 @@ uni-scroll-view ::-webkit-scrollbar { display: none; }
 
 .apnl .card {
   background: #ffffff;
-  border-radius: 28rpx;
+  border-radius: 20rpx;
+  padding: 0 24rpx;
+  margin-bottom: 20rpx;
+  box-sizing: border-box;
   overflow: hidden;
   box-shadow: 0 2rpx 12rpx rgba(15, 23, 42, 0.04);
 }
 
 .apnl .card-pad {
-  padding: 34rpx;
+  padding: 24rpx 0;
 }
 
 .apnl .muted {
@@ -1452,13 +1455,13 @@ uni-scroll-view ::-webkit-scrollbar { display: none; }
   display: flex;
   flex-direction: row;
   flex-wrap: wrap;
-  padding: 20rpx 10rpx 4rpx;
+  padding: 20rpx 0 2rpx;
 }
 
 .apnl .cell {
   width: 25%;
   box-sizing: border-box;
-  padding: 0 4rpx 18rpx;
+  padding: 0 3rpx 18rpx;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1598,7 +1601,7 @@ uni-scroll-view ::-webkit-scrollbar { display: none; }
 
 
 .apnl .state {
-  padding: 70rpx 40rpx;
+  padding: 60rpx 0;
   text-align: center;
 }
 

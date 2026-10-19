@@ -1720,16 +1720,21 @@ const lastCheckText = computed(() => {
   background: #f7f8fa;
 }
 
-/* 告警页签：左右留白与其他页签完全一致（继承 .page 的 36rpx），
-   只靠卡片自身的圆角/内边距/字号把「卡片感」做大，不改变对齐。 */
+/* 告警页签：卡片边距对齐「工时管理」页 —— 页面留白 24rpx、圆角 20rpx、
+   卡片内边距 24rpx、卡片间距 20rpx（.page 本身是 36rpx，这里回补 12rpx）。 */
 .alerts-bleed {
-  margin: 0;
+  margin: 0 -12rpx;
+}
+/* 底部「推送设置」卡片也按工时管理同款：圆角 20rpx、内边距 24rpx、间距 20rpx */
+.alerts-bleed .card {
+  border-radius: 20rpx;
+  margin-bottom: 20rpx;
 }
 .alerts-bleed .nav-row {
-  padding: 34rpx 30rpx;
+  padding: 26rpx 24rpx;
 }
 .alerts-bleed .nav-t {
-  font-size: 15px;
+  font-size: 14px;
 }
 
 /* 状态栏遮罩：盖住 0~statusBar，滚动时内容不会钻到系统状态栏下面 */
