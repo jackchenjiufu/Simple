@@ -760,6 +760,112 @@ export class MonitorService {
   }
 
   /** 一次拿齐：网口 + 端口（日志单独走 /logs，方便单独刷新） */
+  // ---------- 数字量 IO 开关控制（汇控 4入4出，盒子上跑 io-service 转 HTTP） ----------
+
+  private ioBase(): string {
+    return (process.env.IO_SERVICE_URL || 'http://127.0.0.1:19097').replace(/\/+$/, '');
+  }
+
+  /** 调盒子上的 io-service；失败统一转成 400 带人话原因，App 上直接能显示 */
+  private async ioCall(path: string, init?: { method?: string; body?: unknown }): Promise<Record<string, unknown>> {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 6000);
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (process.env.IO_SERVICE_TOKEN) headers['x-io-token'] = process.env.IO_SERVICE_TOKEN;
+    if (init?.body !== undefined) headers['Content-Type'] = 'application/json';
+    try {
+      const res = await fetch(this.ioBase() + path, {
+        method: init?.method || 'GET',
+        headers,
+        body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+        signal: ctl.signal,
+      });
+      const text = await res.text();
+      let json: any = null;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        json = null;
+      }
+      if (!res.ok) throw new BadRequestException(json?.message || `io-service ${res.status}`);
+      return (json ?? {}) as Record<string, unknown>;
+    } catch (e: any) {
+      if (e instanceof BadRequestException) throw e;
+      if (e?.name === 'AbortError') throw new BadRequestException('IO 服务超时（盒子侧未响应）');
+      throw new BadRequestException(`IO 服务不可达：${e?.message || e}`);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** 盒子侧业务错误也是 HTTP 200（body 里带 code=502），这里统一翻成 400 让 App 能 catch */
+  private ioGuard(r: Record<string, unknown>): Record<string, unknown> {
+    const code = Number((r as any)?.code);
+    if (Number.isFinite(code) && code !== 200) {
+      throw new BadRequestException((r as any)?.message || `IO 下发失败（${code}）`);
+    }
+    return (r as any)?.data ?? r;
+  }
+
+  /** 4 路输入 + 4 路输出当前状态 */
+  async ioStatus(): Promise<Record<string, unknown>> {
+    if (this.ioDemoOn()) return this.ioDemoStatus();
+    return this.ioCall('/io/status');
+  }
+
+  // ---------- 演示模式 ----------
+  // 真实模块未到货时用内存假设备撑起 App，,按下开关立刻有反馈。
+  // 只认 IO_DEMO=1（.env 里显式开启）；设备接好后改成 0 并重启，即走真实 io-service。
+  private ioDemoOn(): boolean {
+    return String(process.env.IO_DEMO || '').trim() === '1';
+  }
+  private ioDemoBoot = Date.now();
+  private ioDemoOut: number[] = [0, 0, 0, 0];
+
+  /** 输入按时间抖动，3 秒轮询能看到变化（不接真设备也能看出「在刷新」） */
+  private ioDemoInputs(): number[] {
+    const t = Math.floor((Date.now() - this.ioDemoBoot) / 1000);
+    return [
+      Math.floor(t / 20) % 2, // 输入1 门磁：20 秒一开一合
+      t % 30 < 10 ? 1 : 0, // 输入2 人体感应：每 30 秒触发 10 秒
+      t % 45 < 8 ? 1 : 0, // 输入3 告警回路：每 45 秒触发 8 秒
+      t % 15 < 5 ? 1 : 0, // 输入4 常闭回路：每 15 秒抖 5 秒
+    ];
+  }
+
+  private ioDemoStatus(): Record<string, unknown> {
+    return {
+      online: true,
+      demo: true,
+      device: '演示模式（真实模块未接入）',
+      ts: new Date().toISOString(),
+      inputs: this.ioDemoInputs(),
+      outputs: [...this.ioDemoOut],
+      channels: { inputs: 4, outputs: 4 },
+    };
+  }
+
+  /** 控制单路输出，ch 从 1 开始 */
+  async ioOutput(ch: number, on: boolean): Promise<Record<string, unknown>> {
+    const n = Number(ch);
+    if (!Number.isInteger(n) || n < 1) throw new BadRequestException('ch 必须是 1 起的整数');
+    if (this.ioDemoOn()) {
+      if (n > 4) throw new BadRequestException('通道不存在：只有 4 路输出');
+      this.ioDemoOut[n - 1] = on ? 1 : 0;
+      return { ok: true, demo: true, ch: n, on: !!on, outputs: [...this.ioDemoOut], ts: new Date().toISOString() };
+    }
+    return this.ioGuard(await this.ioCall('/io/output', { method: 'POST', body: { ch: n, on: !!on } }));
+  }
+
+  /** 全部输出 开 / 关 */
+  async ioAll(on: boolean): Promise<Record<string, unknown>> {
+    if (this.ioDemoOn()) {
+      this.ioDemoOut = [0, 0, 0, 0].map(() => (on ? 1 : 0));
+      return { ok: true, demo: true, on: !!on, outputs: [...this.ioDemoOut], ts: new Date().toISOString() };
+    }
+    return this.ioGuard(await this.ioCall('/io/all', { method: 'POST', body: { on: !!on } }));
+  }
+
   async hostDetail(host: string): Promise<Record<string, unknown>> {
     const name = String(host || '').trim();
     if (!name) throw new BadRequestException('缺少主机名');

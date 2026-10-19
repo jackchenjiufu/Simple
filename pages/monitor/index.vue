@@ -43,6 +43,14 @@
         <text class="nav-label">视频</text>
         <view class="nav-indicator" v-if="tab === 'video'"></view>
       </view>
+      <view
+        class="nav-item"
+        :class="{ active: tab === 'io' }"
+        @tap="switchTab('io')"
+      >
+        <text class="nav-label">开关控制</text>
+        <view class="nav-indicator" v-if="tab === 'io'"></view>
+      </view>
       <view class="hd-right" hover-class="hd-right-hv" :hover-stay-time="60" @tap="onProbe">
         <text class="probe-t" :class="{ 'probe-t-on': probing }">{{ probing ? '检测中' : lastAutoText }}</text>
       </view>
@@ -610,6 +618,61 @@
         </view>
       </view>
     </block>
+
+    <!-- 开关控制：4 路输入状态 + 4 路继电器输出（汇控 HK 数字量模块，经盒子 io-service） -->
+    <block v-else-if="tab === 'io'">
+      <view v-if="ioLoading && !ioOnline && !ioError" class="card empty">
+        <text class="empty-t">正在读取设备</text>
+      </view>
+
+      <block v-else>
+        <view v-if="ioError" class="card err">
+          <text class="err-t">设备离线</text>
+          <text class="err-m">{{ ioError }}</text>
+          <view class="retry" hover-class="retry-hover" @tap="loadIo()">
+            <text class="retry-t">重试</text>
+          </view>
+        </view>
+
+        <view v-if="ioDemo" class="io-demo-tip">
+          <text class="io-demo-t">演示模式</text>
+          <text class="io-demo-m">当前为模拟数据，模块接好后自动切真实</text>
+        </view>
+
+        <view class="card">
+          <view class="sec-hd">
+            <text class="sec-t">输入</text>
+            <text class="sec-note">{{ ioNote }}</text>
+          </view>
+          <view class="io-row" v-for="(v, i) in ioInputs" :key="'i' + i">
+            <text class="io-name">输入 {{ i + 1 }}</text>
+            <view class="io-dot" :class="{ on: v === 1 }"></view>
+            <text class="io-state" :class="{ 'io-state-on': v === 1 }">{{ v === 1 ? '已触发' : '未触发' }}</text>
+          </view>
+        </view>
+
+        <view class="card">
+          <view class="sec-hd">
+            <text class="sec-t">输出</text>
+            <view class="io-all">
+              <text class="io-all-btn" hover-class="retry-hover" :hover-stay-time="60" @tap="ioAll(true)">全开</text>
+              <text class="io-all-btn" hover-class="retry-hover" :hover-stay-time="60" @tap="ioAll(false)">全关</text>
+            </view>
+          </view>
+          <view class="io-row" v-for="(v, i) in ioOutputs" :key="'o' + i">
+            <text class="io-name">输出 {{ i + 1 }}</text>
+            <text class="io-state" :class="{ 'io-state-on': v === 1 }">{{ v === 1 ? '开' : '关' }}</text>
+            <switch
+              class="io-sw"
+              :checked="v === 1"
+              :disabled="!ioOnline || ioSaving !== 0"
+              color="#1B44A6"
+              @change="onIoSwi($event, i + 1)"
+            />
+          </view>
+        </view>
+      </block>
+    </block>
     <update-sheet />
   </view>
 </template>
@@ -618,7 +681,7 @@
 import { ref, computed } from 'vue';
 import { onShow, onHide, onUnload, onPullDownRefresh } from '@dcloudio/uni-app';
 // ensureLogin / goLogin 均来自公共请求层，避免重复实现登录态判断
-import { fetchOverview, fetchServices, probeServices, fetchAlerts, imageUrl, ensureLogin, fetchDashboard, fetchHostDetail, fetchHostLogs, fetchHostOutages } from '../../utils/monitor-api.js';
+import { fetchOverview, fetchServices, probeServices, fetchAlerts, imageUrl, ensureLogin, fetchDashboard, fetchHostDetail, fetchHostLogs, fetchHostOutages, fetchIoStatus, setIoOutput, setIoAll } from '../../utils/monitor-api.js';
 import { guardMonitor } from '../../utils/perm.js';
 // 告警页签的完整内容（统计/筛选/分组列表/裁决抽屉）
 import AlertsPanel from '../../components/alerts-panel/alerts-panel.vue';
@@ -760,15 +823,21 @@ onShow(() => {
   if (tab.value === 'alerts' && alertsPanel.value) alertsPanel.value.reload();
   if (tab.value === 'dashboard') loadDashboard();
   if (tab.value === 'video') onVideoTab();
+  if (tab.value === 'io') {
+    loadIo(true);
+    startIoPoll();
+  }
 });
 
 // 页面不可见 / 销毁：必须停掉定时器
 onHide(() => {
   stopAuto();
+  stopIoPoll();
 });
 
 onUnload(() => {
   stopAuto();
+  stopIoPoll();
 });
 
 onPullDownRefresh(async () => {
@@ -805,17 +874,102 @@ const dashLoading = ref(false);
 const dashError = ref('');
 const metricKey = ref('cpu');
 
+/* ---------- 开关控制（4 入 4 出数字量模块，走盒子 io-service） ---------- */
+
+const ioLoading = ref(false);
+const ioError = ref('');
+const ioOnline = ref(false);
+const ioDemo = ref(false); // 后端 IO_DEMO=1 时返回的模拟数据标记
+const ioInputs = ref([0, 0, 0, 0]);
+const ioOutputs = ref([0, 0, 0, 0]);
+const ioSaving = ref(0); // 正在下发的通道：-1=批量，0=空闲
+let ioTimer = null;
+
+const ioNote = computed(() => {
+  if (ioDemo.value) return '演示数据 · 3 秒刷新';
+  return ioOnline.value ? '在线 · 3 秒刷新' : '离线';
+});
+
+async function loadIo(quiet) {
+  if (!ensureLogin()) return;
+  if (!quiet) ioLoading.value = true;
+  try {
+    const r = await fetchIoStatus();
+    ioDemo.value = !!r.demo;
+    ioOnline.value = !!r.online;
+    ioError.value = r.online ? '' : (r.error || 'IO 模块未响应');
+    if (Array.isArray(r.inputs)) ioInputs.value = r.inputs;
+    if (Array.isArray(r.outputs)) ioOutputs.value = r.outputs;
+  } catch (e) {
+    ioOnline.value = false;
+    ioError.value = (e && e.message) || '网络异常';
+  } finally {
+    ioLoading.value = false;
+  }
+}
+
+function stopIoPoll() {
+  if (ioTimer) {
+    clearInterval(ioTimer);
+    ioTimer = null;
+  }
+}
+
+function startIoPoll() {
+  stopIoPoll();
+  ioTimer = setInterval(() => loadIo(true), 3000);
+}
+
+function onIoSwi(e, ch) {
+  toggleIo(ch, !!(e && e.detail && e.detail.value));
+}
+
+async function toggleIo(ch, on) {
+  if (ioSaving.value !== 0) return;
+  ioSaving.value = ch;
+  try {
+    await setIoOutput(ch, on);
+    await loadIo(true);
+  } catch (e) {
+    uni.showToast({ title: (e && e.message) || '下发失败', icon: 'none' });
+    await loadIo(true); // 失败回读真实状态，让开关自己拨回去
+  } finally {
+    ioSaving.value = 0;
+  }
+}
+
+async function ioAll(on) {
+  if (ioSaving.value !== 0) return;
+  ioSaving.value = -1;
+  try {
+    await setIoAll(on);
+    await loadIo(true);
+    uni.showToast({ title: on ? '已全部打开' : '已全部关闭', icon: 'none' });
+  } catch (e) {
+    uni.showToast({ title: (e && e.message) || '下发失败', icon: 'none' });
+    await loadIo(true);
+  } finally {
+    ioSaving.value = 0;
+  }
+}
+
 function switchTab(t) {
   if (tab.value === t) return;
   tab.value = t;
   // 告警页签由 <alerts-panel> 自己加载（v-if 切换时会重新挂载）
   if (t === 'dashboard') loadDashboard();
   if (t === 'video') onVideoTab();
+  if (t === 'io') {
+    loadIo();
+    startIoPoll();
+  } else {
+    stopIoPoll();
+  }
 }
 
 /* ---------- 左右滑动切页签 ---------- */
 
-const TAB_ORDER = ['overview', 'alerts', 'dashboard', 'video'];
+const TAB_ORDER = ['overview', 'alerts', 'dashboard', 'video', 'io'];
 let tX = 0;
 let tY = 0;
 let tT = 0;
@@ -1398,14 +1552,15 @@ const todayFiltered = computed(() => {
   return diff > 0 ? diff : 0;
 });
 
-// 顶栏副文案：上次检测的真实时刻 HH:mm:ss
+// 顶栏副文案：上次检测的真实时刻（HH:mm）
+// 注意：这里必须保持短文案 —— 顶栏一行要放下 5 个页签，长文案会把页签挤成两行。
 function pad2(n) {
   return String(n).padStart(2, '0');
 }
 const lastAutoText = computed(() => {
-  if (!lastAt.value) return '上次检测 —';
+  if (!lastAt.value) return '检测 —';
   const d = new Date(lastAt.value);
-  return `上次检测 ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+  return `检测 ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 });
 
 const GRP_TITLE = { cloud: '云端', lan: '内网' };
@@ -1555,10 +1710,10 @@ const lastCheckText = computed(() => {
   flex-direction: row;
   align-items: center;
   justify-content: flex-start;
-  gap: 18rpx;
-  padding: 0 32rpx;
+  padding: 0 24rpx;
   background: #ffffff;
   border-bottom: 1px solid #f0f0f0;
+  overflow: hidden;
 }
 .nav-item {
   display: flex;
@@ -1566,13 +1721,15 @@ const lastCheckText = computed(() => {
   align-items: center;
   justify-content: center;
   position: relative;
-  padding: 8rpx 16rpx;
-  min-width: 80rpx;
+  flex-shrink: 0;
+  padding: 8rpx 12rpx;
+  min-width: 72rpx;
 }
 .nav-label {
   font-size: 26rpx;
   color: #9ca3af;
   line-height: 1.4;
+  white-space: nowrap;
   transition: color 0.25s ease;
 }
 .nav-item.active .nav-label {
@@ -1605,7 +1762,9 @@ const lastCheckText = computed(() => {
 .hd-right {
   margin-left: auto;
   flex-shrink: 0;
-  padding: 8rpx 4rpx;
+  padding: 8rpx 4rpx 8rpx 8rpx;
+  max-width: 190rpx;
+  overflow: hidden;
 }
 .hd-right-hv {
   opacity: 0.6;
@@ -1615,6 +1774,10 @@ const lastCheckText = computed(() => {
   color: #94a3b8;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .probe-t-on {
   color: #2563eb;
@@ -3065,5 +3228,91 @@ const lastCheckText = computed(() => {
   50% {
     opacity: 1;
   }
+}
+/* ---------- 开关控制页签（4 入 4 出） ---------- */
+.io-demo-tip {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12rpx;
+  margin: 0 4rpx 16rpx;
+  padding: 14rpx 20rpx;
+  border-radius: 16rpx;
+  background: #eef4ff;
+  border: 1rpx solid #dbe6ff;
+}
+.io-demo-t {
+  flex-shrink: 0;
+  font-size: 22rpx;
+  font-weight: 600;
+  color: #1b44a6;
+}
+.io-demo-m {
+  flex: 1;
+  font-size: 22rpx;
+  color: #5b6b8c;
+  line-height: 1.4;
+}
+.sec-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4rpx 0 8rpx;
+}
+.sec-hd .sec-t {
+  margin: 0;
+}
+.sec-note {
+  font-size: 22rpx;
+  color: #94a3b8;
+}
+.io-row {
+  display: flex;
+  align-items: center;
+  padding: 18rpx 0;
+  border-top: 1rpx solid #f0f2f5;
+}
+.sec-hd + .io-row {
+  border-top: 0;
+}
+.io-name {
+  flex: 1;
+  font-size: 28rpx;
+  color: #0f172a;
+}
+.io-dot {
+  width: 14rpx;
+  height: 14rpx;
+  border-radius: 7rpx;
+  background: #cbd5e1;
+  margin-right: 14rpx;
+}
+.io-dot.on {
+  background: #059669;
+}
+.io-state {
+  font-size: 26rpx;
+  color: #94a3b8;
+  min-width: 96rpx;
+  text-align: right;
+}
+.io-state-on {
+  color: #059669;
+  font-weight: 600;
+}
+.io-all {
+  display: flex;
+  align-items: center;
+}
+.io-all-btn {
+  font-size: 24rpx;
+  color: #1b44a6;
+  padding: 6rpx 20rpx;
+  margin-left: 16rpx;
+  border: 1rpx solid #dbe4f6;
+  border-radius: 999rpx;
+}
+.io-sw {
+  transform: scale(0.85);
 }
 </style>
