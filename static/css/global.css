@@ -1447,7 +1447,7 @@ uni-scroll-view ::-webkit-scrollbar { display: none; }
   border-bottom: 1rpx solid transparent;
 }
 
-/* ---------- 图片网格：一行 6 张，图下显示命中百分比 ---------- */
+/* ---------- 图片网格：一行 4 张，图下显示命中百分比 ---------- */
 .apnl .grid {
   display: flex;
   flex-direction: row;
@@ -1456,9 +1456,9 @@ uni-scroll-view ::-webkit-scrollbar { display: none; }
 }
 
 .apnl .cell {
-  width: 16.6667%;
+  width: 25%;
   box-sizing: border-box;
-  padding: 0 5rpx 16rpx;
+  padding: 0 6rpx 18rpx;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1490,8 +1490,8 @@ uni-scroll-view ::-webkit-scrollbar { display: none; }
 
 .apnl .cell-pct {
   width: 100%;
-  margin-top: 8rpx;
-  font-size: 22rpx;
+  margin-top: 10rpx;
+  font-size: 24rpx;
   line-height: 1.2;
   text-align: center;
   font-weight: 600;
