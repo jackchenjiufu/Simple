@@ -1309,11 +1309,16 @@ uni-scroll-view ::-webkit-scrollbar { display: none; }
 }
 
 
+/* 顶部统计卡：比下面几张卡更宽（左右各再撑出 12rpx，离屏幕边只剩 12rpx） */
+.apnl .card.stats {
+  margin-left: -12rpx;
+  margin-right: -12rpx;
+}
+
 .apnl .stats {
   display: flex;
   flex-direction: row;
-  margin-top: 24rpx;
-  padding: 30rpx 0;
+  padding: 30rpx 6rpx;
 }
 
 .apnl .stat {
