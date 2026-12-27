@@ -11,4 +11,7 @@ export const db: Pool = mysql.createPool({
   password: process.env.DB_PASS || '',
   connectionLimit: 10,
   charset: 'utf8mb4',
+  // 长连接保活：闲置连接被 MySQL wait_timeout 掐掉后，下一次查询会报 PROTOCOL_CONNECTION_LOST
+  enableKeepAlive: true,
+  keepAliveInitialDelay: 10_000,
 });

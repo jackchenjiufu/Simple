@@ -769,7 +769,22 @@ export class MonitorService {
   }
 
   /** 端口：真实 ss 监听表；没有 shell 的主机退化为隧道探活 */
+  private portsCache = new Map<string, { t: number; v: Record<string, unknown> }>();
+
+  /**
+   * 端口列表：ss（ssh 到目标机）或盒子隧道探活，每次都要真连一次。
+   * 缓存 20s —— 详情页来回刷新不重复 ssh；主机失联时也复用失败结果，不用每次都等 ConnectTimeout+timeout。
+   */
   private async hostPorts(host: string): Promise<Record<string, unknown>> {
+    const hit = this.portsCache.get(host);
+    if (hit && Date.now() - hit.t < 20 * 1000) return hit.v;
+    const v = await this.computeHostPorts(host);
+    if (this.portsCache.size > 50) this.portsCache.clear();
+    this.portsCache.set(host, { t: Date.now(), v });
+    return v;
+  }
+
+  private async computeHostPorts(host: string): Promise<Record<string, unknown>> {
     const raw = await this.onHost(host, 'ss -lntup 2>/dev/null || ss -lntu 2>/dev/null');
 
     if (!raw.trim()) {

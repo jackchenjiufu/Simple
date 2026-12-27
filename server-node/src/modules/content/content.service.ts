@@ -72,7 +72,11 @@ export class ContentService {
     }
 
     const sql =
-      'SELECT a.*, u.avatar AS author_avatar, u.role AS author_role, u.level AS manual_level, ' +
+      // 列表不取全文正文（articles.content 平均 6KB/行，一次 20 条就是 100KB+）：只截前 800 字
+      // 用来算摘要 excerpt，够用且 payload 小一个量级
+      'SELECT a.id, a.title, a.author, a.tags, a.category, a.user_id, a.created_at, a.updated_at, a.status, a.comments, ' +
+      'SUBSTRING(a.content, 1, 800) AS content_snip, ' +
+      'u.avatar AS author_avatar, u.role AS author_role, u.level AS manual_level, ' +
       'u.online_seconds AS author_online, ' +
       '(SELECT COUNT(*) FROM articles a2 WHERE a2.user_id = a.user_id) AS author_count, ' +
       '(SELECT COUNT(*) FROM comments c WHERE c.user_id = a.user_id AND c.status = 0 AND CHAR_LENGTH(c.content) >= 10) AS author_comments ' +
@@ -125,7 +129,8 @@ export class ContentService {
       }
       const created = String(a.created_at ?? '');
       a.date = created.slice(0, 10);
-      a.excerpt = stripTags(String(a.content ?? '')).slice(0, 100) + '...';
+      a.excerpt = stripTags(String(a.content_snip ?? '')).slice(0, 100) + '...';
+      delete a.content_snip;
     }
 
     return ok('获取文章列表成功', {

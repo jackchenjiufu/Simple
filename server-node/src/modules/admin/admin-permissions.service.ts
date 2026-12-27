@@ -57,19 +57,21 @@ export class AdminPermissionsService {
 
       if (type === 'roles') {
         const [roleRows] = await db.query('SELECT * FROM roles ORDER BY id ASC');
-        const roles = (roleRows as Array<Record<string, unknown>>).map((r) =>
-          fmtRow(r, ['created_at', 'updated_at']),
+        const roles: Array<Record<string, unknown>> = (roleRows as Array<Record<string, unknown>>).map((r) => ({
+          ...fmtRow(r, ['created_at', 'updated_at']),
+          permissions: [] as Array<Record<string, unknown>>,
+        }));
+        // 一次查出全部角色的权限再按 role_id 分组（原来是逐角色查询 N+1）
+        const [permRows] = await db.query(
+          'SELECT rp.role_id, p.* FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id ORDER BY rp.role_id ASC, p.id ASC',
         );
-        // 获取每个角色的权限
-        for (const role of roles) {
-          const [permRows] = await db.query(
-            'SELECT p.* FROM permissions p JOIN role_permissions rp ON p.id = rp.permission_id WHERE rp.role_id = ?',
-            [role.id],
-          );
-          role.permissions = (permRows as Array<Record<string, unknown>>).map((p) =>
-            fmtRow(p, ['created_at', 'updated_at']),
-          );
+        const byRole: Record<number, Array<Record<string, unknown>>> = {};
+        for (const p of permRows as Array<Record<string, unknown>>) {
+          const rid = Number(p.role_id);
+          delete p.role_id;
+          (byRole[rid] = byRole[rid] || []).push(fmtRow(p, ['created_at', 'updated_at']));
         }
+        for (const role of roles) role.permissions = byRole[Number(role.id)] || [];
         return ok('获取角色列表成功', roles);
       }
 
@@ -99,15 +101,25 @@ export class AdminPermissionsService {
         const [rows] = await db.query(
           'SELECT u.id, u.username, u.nickname, u.role, u.created_at FROM users u ORDER BY u.id DESC LIMIT 200',
         );
-        const users = (rows as Array<Record<string, unknown>>).map((u) => fmtRow(u, ['created_at']));
-        for (const u of users) {
+        const users: Array<Record<string, unknown>> = (rows as Array<Record<string, unknown>>).map((u) => ({
+          ...fmtRow(u, ['created_at']),
+          roles: [] as Array<Record<string, unknown>>,
+        }));
+        // 一次查出这 200 个用户的角色再按 user_id 分组（原来是逐用户查询 N+1，单次请求 1+200 条 SQL）
+        if (users.length) {
+          const ids = users.map((u) => Number(u.id));
           const [roleRows] = await db.query(
-            'SELECT r.* FROM roles r JOIN user_roles ur ON r.id = ur.role_id WHERE ur.user_id = ?',
-            [u.id],
+            `SELECT ur.user_id, r.* FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+             WHERE ur.user_id IN (${ids.map(() => '?').join(',')}) ORDER BY r.id ASC`,
+            ids,
           );
-          u.roles = (roleRows as Array<Record<string, unknown>>).map((r) =>
-            fmtRow(r, ['created_at', 'updated_at']),
-          );
+          const byUser: Record<number, Array<Record<string, unknown>>> = {};
+          for (const r of roleRows as Array<Record<string, unknown>>) {
+            const uid = Number(r.user_id);
+            delete r.user_id;
+            (byUser[uid] = byUser[uid] || []).push(fmtRow(r, ['created_at', 'updated_at']));
+          }
+          for (const u of users) u.roles = byUser[Number(u.id)] || [];
         }
         return ok('获取用户列表成功', users);
       }
