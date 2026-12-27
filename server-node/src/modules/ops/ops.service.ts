@@ -46,7 +46,7 @@ export class OpsService {
   }
 
   /** POST/GET /check_update —— 版本检查（复刻 check_update.php 全逻辑） */
-  async checkUpdate(body: Record<string, unknown>, query: Record<string, string | undefined>, host: string) {
+  async checkUpdate(body: Record<string, unknown>, query: Record<string, string | undefined>, host: string, ua = '') {
     let currentVersion = '1.0.0';
     const fromBody = body?.currentVersion != null ? String(body.currentVersion) : '';
     const fromQuery = query?.currentVersion ? String(query.currentVersion) : '';
@@ -113,11 +113,17 @@ export class OpsService {
     }
 
     // 热更新（wgt）：只走静默通道，不参与版本号提示与更新日志（与 check_update.php 对齐）
+    // 热更新包按平台下发：iOS 包 compilerVersion 5.24，Android 5.15，不能混装
+    let platform = String(body?.platform ?? query?.platform ?? '').trim().toLowerCase();
+    if (platform !== 'ios' && platform !== 'android') {
+      platform = /iPhone|iPad/i.test(ua || '') ? 'ios' : 'android';
+    }
     let hotUpdate: Record<string, unknown> | null = null;
     try {
-      const [hotRows] = await db.query(
-        "SELECT version, download_url, description FROM app_versions WHERE update_type='wgt' ORDER BY id DESC LIMIT 1",
-      );
+      const hotSql = platform === 'ios'
+        ? "SELECT version, download_url, description FROM app_versions WHERE update_type='wgt' AND platform='ios' ORDER BY id DESC LIMIT 1"
+        : "SELECT version, download_url, description FROM app_versions WHERE update_type='wgt' AND platform IN ('', 'android') ORDER BY id DESC LIMIT 1";
+      const [hotRows] = await db.query(hotSql);
       const hotRow = (hotRows as Array<Record<string, unknown>>)[0];
       if (hotRow && hotRow.download_url) {
         const wgtFile = path.basename(String(hotRow.download_url));

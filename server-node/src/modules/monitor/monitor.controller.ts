@@ -93,6 +93,19 @@ export class MonitorController {
     return ok('已下发', await this.monitor.ioAll(!!body?.on));
   }
 
+  /** 4 路通道工作模式（0 普通 / 1 联动 / 2 点动 / 3 开关循环 / 4 自动复位） */
+  @UseGuards(MonitorGuard)
+  @Get('io/mode')
+  async ioMode() {
+    return ok('获取成功', await this.monitor.ioMode());
+  }
+
+  @UseGuards(MonitorGuard)
+  @Post('io/mode')
+  async ioSetMode(@Body() body: { ch?: number; mode?: number; period?: number }) {
+    return ok('已下发', await this.monitor.ioSetMode(Number(body?.ch), Number(body?.mode), body?.period));
+  }
+
   // ---------- 仪表板（数据取自 Grafana / Prometheus） ----------
 
   @UseGuards(MonitorGuard)
@@ -119,6 +132,26 @@ export class MonitorController {
     return ok(
       '获取成功',
       await this.monitor.hostLogs(decodeURIComponent(host), Number(lines) || 120, src),
+    );
+  }
+
+  /** 点服务器卡片：日志自动分析（近 N 小时 warning/error 聚合 + 一句结论 + AI 解读） */
+  @UseGuards(MonitorGuard)
+  @Get('hosts/:host/logs/analysis')
+  async hostLogsAnalysis(@Param('host') host: string, @Query('hours') hours = '24') {
+    return ok(
+      '获取成功',
+      await this.monitor.logsAnalysis(decodeURIComponent(host), Number(hours) || 24),
+    );
+  }
+
+  /** 点服务器卡片：断联记录（近 N 天，整站/单机/短闪断/网口闪断） */
+  @UseGuards(MonitorGuard)
+  @Get('hosts/:host/outages')
+  async hostOutages(@Param('host') host: string, @Query('days') days = '7') {
+    return ok(
+      '获取成功',
+      await this.monitor.hostOutages(decodeURIComponent(host), Number(days) || 7),
     );
   }
 

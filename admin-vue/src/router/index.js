@@ -27,6 +27,7 @@ const routes = [
       { path: 'reports', component: () => import('@/views/Reports.vue') },
       { path: 'version', component: () => import('@/views/Version.vue') },
       { path: 'splash', component: () => import('@/views/Splash.vue') },
+      { path: 'birthday', component: () => import('@/views/Birthday.vue') },
       { path: 'stats', component: () => import('@/views/Stats.vue') },
       { path: 'behaviors', component: () => import('@/views/Behaviors.vue') },
       { path: 'logs', component: () => import('@/views/Logs.vue') },

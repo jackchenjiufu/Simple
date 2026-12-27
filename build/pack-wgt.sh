@@ -68,15 +68,46 @@ else
   echo "!! 产物里没有仪表板页签，终止"; exit 1
 fi
 
-# 播放页必须带上「从原生播放器返回自动回片库」这段逻辑
-if grep -q '播放器已关闭' "$OUT/app-service.js"; then
-  echo "== 校验通过: 产物含播放页返回自动回片库"
+# 播放页必须是「先竖屏就地播 + 全屏用 video 控制条右下角原生按钮」（安卓/iOS 通用，能点到）
+if grep -q '正在全屏播放' "$OUT/app-service.js" && grep -q 'show-fullscreen-btn' "$OUT/app-service.js" && grep -q 'vslide-gesture' "$OUT/app-service.js"; then
+  echo "== 校验通过: 产物含播放页竖屏播放 + 原生全屏按钮 + 亮度/音量手势"
 else
-  echo "!! 产物里没有播放页返回逻辑，说明改的源码没被编进来，终止"; exit 1
+  echo "!! 产物里没有播放页竖屏/全屏逻辑，说明改的源码没被编进来，终止"; exit 1
+fi
+# 顶部是「状态栏下一条 44rpx 薄黑条，放返回箭头 + 剧名」：剧名必须有，压不住 video 的覆盖层写法不能再出现
+if grep -q 'back-white.png' "$OUT/app-service.js" && grep -q 'tbar' "$OUT/app-service.js"; then
+  if grep -q 'tb-name' "$OUT/app-service.js"; then
+    echo "== 校验通过: 顶部薄标题条带剧名 tb-name"
+  else
+    echo "!! 产物里没有顶部剧名 tb-name，终止"; exit 1
+  fi
+  if grep -qE 'pg-back|back-fab|playertop-grad' "$OUT/app-service.js"; then
+    echo "!! 产物里还留着真机压不住的原生返回胶囊（pg-back/back-fab），终止"; exit 1
+  fi
+  echo "== 校验通过: 顶部薄标题条（返回箭头 + 剧名，无覆盖层）"
+else
+  echo "!! 产物里没有顶部返回条，说明顶部改造没编进来，终止"; exit 1
+fi
+# 旧的「顶部右侧全屏胶囊 tb-fs」必须已删掉（真机上点不到的那版）
+if grep -q 'tb-fs' "$OUT/app-service.js"; then
+  echo "!! 产物里还有旧的全屏胶囊 tb-fs，终止"; exit 1
+fi
+# 播放区按片源真实比例收紧（2.39:1 电影不再上下留黑边）必须编进来
+# 说明：函数名在生产包里会被压缩，所以用模板里的静态标记 data-sr 来判断
+if grep -q 'data-sr' "$OUT/app-service.js"; then
+  echo "== 校验通过: 产物含按片源比例收紧播放区（data-sr）"
+else
+  echo "!! 产物里没有按片源比例收紧播放区（data-sr），终止"; exit 1
+fi
+# 告警系统通知（App 自己轮询告警接口 + 本地通知）必须编进来
+if grep -q 'apush_seen' "$OUT/app-service.js"; then
+  echo "== 校验通过: 产物含告警本地通知 apush_seen"
+else
+  echo "!! 产物里没有告警本地通知（apush_seen），终止"; exit 1
 fi
 
 # 影片详情页必须真的编进来（点海报先进详情页，再选播放/选集）
-if grep -q '正在读取影片信息' "$OUT/app-service.js" && grep -q 'pages/monitor/detail' "$OUT/app-service.js"; then
+if grep -q '正在读取影片信息' "$OUT/app-service.js" && grep -q 'pages/monitor/detail' "$OUT/app-service.js" && grep -q 'ep-pic' "$OUT/app-service.js" && grep -q 'ep-name' "$OUT/app-service.js"; then
   echo "== 校验通过: 产物含影片详情页"
 else
   echo "!! 产物里没有影片详情页，终止"; exit 1

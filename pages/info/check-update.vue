@@ -165,6 +165,7 @@
 
 <script>
 import apiConfig from '../../utils/api.js';
+import { clientPlatform } from '../../utils/update.js';
 export default {
 	data() {
 		return {
@@ -330,7 +331,7 @@ export default {
 				const res = await uni.request({
 					url: apiConfig.baseUrl + 'check_update.php',
 					method: 'POST',
-					data: { currentVersion: ver, appVersion: this.currentVersion, wgtVersion: wgtVersion },
+					data: { currentVersion: ver, appVersion: this.currentVersion, wgtVersion: wgtVersion, platform: clientPlatform() },
 					header: { 'Content-Type': 'application/json' }
 				});
 				if (res.statusCode === 200) {

@@ -33,8 +33,8 @@ export class MonitorGuard implements CanActivate {
     if (!token) throw new UnauthorizedException('未登录');
 
     const [rows] = await db.query(
-      'SELECT id, username, role, status FROM users WHERE auth_token = ? LIMIT 1',
-      [token],
+      'SELECT id, username, role, status FROM users WHERE auth_token = ? UNION ALL SELECT u.id, u.username, u.role, u.status FROM users u JOIN user_tokens ut ON ut.user_id = u.id WHERE ut.token = ? LIMIT 1',
+      [token, token],
     );
     const row = (rows as Array<Record<string, unknown>>)[0];
     if (!row) throw new UnauthorizedException('登录已失效，请重新登录');

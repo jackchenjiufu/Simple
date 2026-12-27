@@ -1309,18 +1309,22 @@ uni-scroll-view ::-webkit-scrollbar { display: none; }
 }
 
 
-/* 顶部统计卡：通栏（左右贴到屏幕边），做成一条统计带 */
+/* 顶部统计卡：只比下面卡片宽一点（左右各多出 12rpx），保持卡片圆角，不做通栏 */
 .apnl .card.stats {
-  margin-left: -24rpx;
-  margin-right: -24rpx;
-  border-radius: 0;
+  margin-left: -12rpx;
+  margin-right: -12rpx;
+  border-radius: 20rpx;
   padding: 0 24rpx;
 }
 
+/* 上下留白不再 1:1 —— 上 90rpx / 下 70rpx，把数字整体下移约 10rpx，
+   让「数字+标签」这一块在卡片里看上去居中（纯几何居中时视觉重心偏高） */
 .apnl .stats {
   display: flex;
   flex-direction: row;
-  padding: 32rpx 0;
+  justify-content: center;
+  align-items: center;
+  padding: 90rpx 0 70rpx;
 }
 
 .apnl .stat {
@@ -1337,7 +1341,7 @@ uni-scroll-view ::-webkit-scrollbar { display: none; }
 }
 
 .apnl .stat-n {
-  font-size: 23px;
+  font-size: 32px;
   font-weight: 700;
   line-height: 1.2;
   color: #0f172a;
@@ -1352,8 +1356,8 @@ uni-scroll-view ::-webkit-scrollbar { display: none; }
 }
 
 .apnl .stat-l {
-  margin-top: 8rpx;
-  font-size: 11px;
+  margin-top: 14rpx;
+  font-size: 13px;
   color: #94a3b8;
   white-space: nowrap;
 }

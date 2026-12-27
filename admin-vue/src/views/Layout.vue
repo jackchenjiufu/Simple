@@ -94,7 +94,7 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   Menu, ArrowLeft, User, Picture, PictureFilled, Bell, Reading, ChatDotSquare, Connection,
   Monitor, DataAnalysis, DataLine, DocumentCopy, Setting, Tools, Timer, Odometer, Coin, Star,
-  Expand, Fold, ArrowDown, Refresh, SwitchButton, MagicStick
+  Expand, Fold, ArrowDown, Refresh, SwitchButton, MagicStick, Present
 } from '@element-plus/icons-vue'
 import api, { getMyPermissions } from '@/api'
 import MobileHome from '@/views/MobileHome.vue'
@@ -157,6 +157,7 @@ const menus = [
   { path: '/reports', title: '举报管理', icon: ChatDotSquare, permission: 'manage_reports' },
   { path: '/version', title: '版本管理', icon: Connection, permission: 'manage_versions' },
   { path: '/splash', title: '启动页管理', icon: Monitor, permission: 'manage_splash' },
+  { path: '/birthday', title: '生日祝福', icon: Present, permission: 'manage_splash' },
   { path: '/stats', title: '数据统计', icon: DataAnalysis, permission: 'view_stats' },
   { path: '/behaviors', title: '行为分析', icon: DataLine, permission: 'view_stats' },
   { path: '/logs', title: '系统日志', icon: DocumentCopy, permission: 'manage_logs' },

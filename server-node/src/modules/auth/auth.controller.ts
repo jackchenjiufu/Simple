@@ -17,6 +17,12 @@ export class AuthController {
     const result = await this.auth.register(body, req.headers as Record<string, string | undefined>);
     return respond(res, result);
   }
+
+  @Post('logout')
+  async logout(@Body() body: Record<string, unknown>, @Req() req: Request, @Res() res: Response) {
+    const result = await this.auth.logout(req.headers as Record<string, string | undefined>, body || {});
+    return respond(res, result);
+  }
 }
 
 /** 统一写出响应：HttpFail 带对应状态码；其余 200 */

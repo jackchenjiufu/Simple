@@ -67,7 +67,10 @@ export class SocialService {
     const qToken = query?.token || '';
     if (/^[0-9a-f]{64}$/i.test(qToken)) {
       try {
-        const [rows] = await db.query('SELECT id FROM users WHERE auth_token = ?', [qToken]);
+        const [rows] = await db.query(
+          'SELECT id FROM users WHERE auth_token = ? UNION ALL SELECT user_id AS id FROM user_tokens WHERE token = ? LIMIT 1',
+          [qToken, qToken],
+        );
         const r = (rows as Array<{ id: number | string }>)[0];
         if (r) userId = toInt(r.id);
       } catch { /* 忽略 */ }

@@ -238,7 +238,7 @@ export default {
 
 .detail-title { display: block; font-size: 36upx; font-weight: 700; color: #303132; margin-bottom: 20upx; line-height: 1.4; }
 
-.detail-content { font-size: 28upx; color: #4b5563; line-height: 1.8; }
+.detail-content { font-size: 28upx; color: #4b5563; line-height: 1.8; white-space: pre-wrap; word-break: break-word; }
 
 .empty-state { flex: 1; display: flex; align-items: center; justify-content: center; font-size: 26upx; color: #909398; }
 

@@ -90,10 +90,11 @@
     },
     "quickapp" : {},
     "mp-weixin" : {
-        "appid" : "wxea022e02d32e8f74",
+        "appid" : null,
         "setting" : {
             "urlCheck" : false
         },
+        "cloudfunctionRoot" : "cloudfunctions/",
         "usingComponents" : true
     },
     "vueVersion" : "3",

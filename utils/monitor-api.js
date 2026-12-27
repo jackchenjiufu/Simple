@@ -123,10 +123,51 @@ export const fetchAlertChannels = () => get('/alerts/channels');
 export const fetchAlertDetail = (id) => get(`/alerts/${id}`);
 export const setAlertVerdict = (id, action) => post(`/alerts/${id}/verdict`, { action });
 
-/* ---------- 开关控制（4 入 4 出数字量模块，经盒子 io-service） ---------- */
-export const fetchIoStatus = () => get('/io/status');
-export const setIoOutput = (ch, on) => post('/io/output', { ch, on });
-export const setIoAll = (on) => post('/io/all', { on });
+/* ---------- 开关控制（4 入 4 出数字量模块） ----------
+ * 内网优先：手机在家里的 Wi-Fi 时直连工控机 .32 上的 io-service:8097（不绕云端、断网也能控）；
+ * 直连超时/失败（在外网、或工控机不在线）再回落到 139 云端隧道。
+ */
+const IO_LAN = 'http://192.168.1.32:8097';
+const IO_LAN_TIMEOUT = 1800;
+
+function ioLan(method, path, data) {
+  return new Promise((resolve, reject) => {
+    uni.request({
+      url: IO_LAN + path,
+      method,
+      data: data || undefined,
+      header: { 'Content-Type': 'application/json' },
+      timeout: IO_LAN_TIMEOUT,
+      success: (res) => {
+        const b = res.data || {};
+        if (res.statusCode === 200) {
+          const d = b.data === undefined ? b : b.data;
+          resolve({ ...d, via: 'lan' });
+        } else {
+          reject(new Error(b.message || `HTTP ${res.statusCode}`));
+        }
+      },
+      fail: (e) => reject(new Error((e && e.errMsg) || 'lan unreachable')),
+    });
+  });
+}
+
+async function ioCall(method, path, data) {
+  try {
+    return await ioLan(method, path, data);
+  } catch (e) {
+    const d = await api(method, path, data || null);
+    return { ...(d || {}), via: 'cloud' };
+  }
+}
+
+export const fetchIoStatus = () => ioCall('GET', '/io/status');
+export const setIoOutput = (ch, on) => ioCall('POST', '/io/output', { ch, on });
+export const setIoAll = (on) => ioCall('POST', '/io/all', { on });
+// 通道工作模式：点动 / 联动 / 自锁（写设备保持寄存器 0x96+N）
+export const fetchIoMode = () => ioCall('GET', '/io/mode');
+export const setIoMode = (ch, mode, period) =>
+  ioCall('POST', '/io/mode', period ? { ch, mode, period } : { ch, mode });
 
 /* ---------- 仪表板（后端代理 Grafana，凭证不出服务端） ---------- */
 export const fetchDashboard = () => get('/dashboard');
@@ -137,6 +178,9 @@ export const fetchHostLogs = (host, lines = 120, src = 'all') =>
   get(`/hosts/${encodeURIComponent(host)}/logs`, `lines=${lines}&src=${src}`);
 export const fetchHostOutages = (host, days = 7) =>
   get(`/hosts/${encodeURIComponent(host)}/outages`, `days=${days}`);
+/** 日志自动分析：近 N 小时 warning/error 聚合 → 结论 + Top 问题 + AI 解读 */
+export const fetchLogsAnalysis = (host, hours = 24) =>
+  get(`/hosts/${encodeURIComponent(host)}/logs/analysis`, `hours=${hours}`);
 
 /* ---------- 设备 / 设置 ---------- */
 export const fetchDevices = () => get('/devices');

@@ -205,6 +205,10 @@ export default {
 			uni.navigateTo({ url: '/pages/info/admin-webview?token=' + encodeURIComponent(token) });
 		},
 		confirmLogout() {
+			// 通知后端：只注销当前这台设备的 token（多设备登录下其它设备不受影响）
+			try {
+				uni.request({ url: apiConfig.baseUrl + 'logout.php', method: 'POST' });
+			} catch (e) {}
 			// 统一走 Vuex user 模块登出（清理 token/userInfo/登录态）
 			this.logout();
 			this.isLoggedIn = false;

@@ -35,6 +35,14 @@ export const getSplashConfig = () =>
 export const saveSplashConfig = (data) =>
   api.post('/splash_config.php', data)
 
+// 生日祝福
+export const getBirthdayConfig = () =>
+  api.get('/birthday.php')
+export const saveBirthdayConfig = (data) =>
+  api.post('/birthday.php', data)
+export const getBirthdayStats = () =>
+  api.get('/birthday.php', { params: { action: 'stats' } })
+
 // 统计数据
 export const getStats = () =>
   api.get('/admin_stats.php')

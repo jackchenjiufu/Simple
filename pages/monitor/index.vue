@@ -208,6 +208,7 @@
             <view class="host-l">
               <view class="dot" :class="h.up ? 'dot-on' : 'dot-off'"></view>
               <text class="host-name">{{ h.host }}</text>
+              <text v-if="hostIp(h.host)" class="host-ip">{{ hostIp(h.host) }}</text>
             </view>
             <view class="host-r">
               <text class="host-meta" :class="h.up ? 'meta-on' : 'meta-off'">
@@ -376,7 +377,7 @@
           <view class="hdx" @tap.stop>
             <view class="hdx-hd">
               <view class="hdx-tl">
-                <text class="hdx-t">{{ hostName }}</text>
+                <text class="hdx-t">{{ hostName }}<text v-if="hostIp(hostName)" class="hdx-t-ip"> {{ hostIp(hostName) }}</text></text>
                 <text class="hdx-sub">{{ hostSubText }}</text>
               </view>
               <text class="hdx-x" hover-class="vbar-hv" :hover-stay-time="60" @tap="closeHost">✕</text>
@@ -483,6 +484,23 @@
                       @tap="setLogSrc(s.k)"
                     >{{ s.t }}</text>
                   </view>
+                </view>
+                <!-- 日志自动分析：近 24 小时 warning/error 聚合 → 结论 + Top 问题 + AI 解读 -->
+                <view class="hdx-ana">
+                  <view class="hdx-ana-hd">
+                    <text class="hdx-ana-t">自动分析</text>
+                    <text class="hdx-ana-n">近 24 小时</text>
+                  </view>
+                  <view v-if="hostAnaLoading" class="hdx-ana-load">正在分析日志…</view>
+                  <block v-else-if="hostAnalysis && hostAnalysis.available">
+                    <text class="hdx-ana-sum">{{ hostAnalysis.summary }}</text>
+                    <view v-for="(t, i) in anaTop" :key="i" class="hdx-ana-item">
+                      <text class="hdx-ana-c">×{{ t.count }}</text>
+                      <text class="hdx-ana-s">{{ t.sig }}</text>
+                    </view>
+                    <text v-if="hostAnalysis.ai" class="hdx-ana-ai">AI：{{ hostAnalysis.ai }}</text>
+                  </block>
+                  <view v-else class="hdx-ana-load">{{ (hostAnalysis && hostAnalysis.summary) || '暂无分析结果' }}</view>
                 </view>
                 <text v-if="hostLogs.hint" class="hdx-hint">{{ hostLogs.hint }}</text>
                 <view v-if="!hostLogs.items.length" class="hdx-empty">暂无日志</view>
@@ -670,6 +688,14 @@
           <view class="io-row" v-for="(v, i) in ioOutputs" :key="'o' + i">
             <text class="io-name">输出 {{ i + 1 }}</text>
             <text class="io-state" :class="{ 'io-state-on': v === 1 }">{{ v === 1 ? '开' : '关' }}</text>
+            <picker
+              class="io-mode-pk"
+              :range="ioModeLabels"
+              :value="ioModeIdx(ioModes[i])"
+              @change="onIoModeChange($event, i + 1)"
+            >
+              <text class="io-mode" :class="{ 'io-mode-on': ioModes[i] !== 0 }">{{ ioModeLabel(ioModes[i]) }}</text>
+            </picker>
             <switch
               class="io-sw"
               :checked="v === 1"
@@ -677,6 +703,9 @@
               color="#1B44A6"
               @change="onIoSwi($event, i + 1)"
             />
+          </view>
+          <view v-if="ioModeHint" class="io-mode-tip">
+            <text class="io-mode-tip-t">{{ ioModeHint }}</text>
           </view>
         </view>
       </block>
@@ -690,7 +719,7 @@
 import { ref, computed } from 'vue';
 import { onShow, onHide, onUnload, onPullDownRefresh } from '@dcloudio/uni-app';
 // ensureLogin / goLogin 均来自公共请求层，避免重复实现登录态判断
-import { fetchOverview, fetchServices, probeServices, fetchAlerts, imageUrl, ensureLogin, fetchDashboard, fetchHostDetail, fetchHostLogs, fetchHostOutages, fetchIoStatus, setIoOutput, setIoAll } from '../../utils/monitor-api.js';
+import { fetchOverview, fetchServices, probeServices, fetchAlerts, imageUrl, ensureLogin, fetchDashboard, fetchHostDetail, fetchHostLogs, fetchHostOutages, fetchLogsAnalysis, fetchIoStatus, setIoOutput, setIoAll, fetchIoMode, setIoMode } from '../../utils/monitor-api.js';
 import { guardMonitor } from '../../utils/perm.js';
 // 告警页签的完整内容（统计/筛选/分组列表/裁决抽屉）
 import AlertsPanel from '../../components/alerts-panel/alerts-panel.vue';
@@ -915,11 +944,57 @@ const ioDemo = ref(false); // 后端 IO_DEMO=1 时返回的模拟数据标记
 const ioInputs = ref([0, 0, 0, 0]);
 const ioOutputs = ref([0, 0, 0, 0]);
 const ioSaving = ref(0); // 正在下发的通道：-1=批量，0=空闲
+const ioVia = ref(''); // lan=内网直连工控机，cloud=走 139 隧道
 let ioTimer = null;
+
+// 通道工作模式：普通 / 联动 / 自锁（=设备固件的「开关循环」）
+// 2 点动（写 1 不翻转）、4 自动复位（未验证）不开放
+// ⚠ 自锁在本机固件上有缺陷：周期参数无效、继电器约 31 Hz 通断，只能空载/测试用
+const IO_MODE_OPTS = [
+  { v: 0, label: '普通' },
+  { v: 1, label: '联动' },
+  { v: 3, label: '自锁' },
+];
+const IO_MODE_DEAD = { 2: '点动', 4: '自动复位' };
+const ioModeLabels = IO_MODE_OPTS.map((o) => o.label);
+const ioModes = ref([0, 0, 0, 0]);
+const ioModeSaving = ref(false);
+
+function ioModeLabel(m) {
+  const v = Number(m);
+  const o = IO_MODE_OPTS.find((x) => x.v === v);
+  if (o) return o.label;
+  return IO_MODE_DEAD[v] ? IO_MODE_DEAD[v] + '(不支持)' : '普通';
+}
+
+function ioModeIdx(m) {
+  const i = IO_MODE_OPTS.findIndex((x) => x.v === Number(m));
+  return i < 0 ? 0 : i;
+}
+
+// 有非普通模式时给一行提示，避免用户以为开关还是单纯的开关
+const ioModeHint = computed(() => {
+  const act = [];
+  let lock = false;
+  ioModes.value.forEach((m, i) => {
+    const v = Number(m);
+    if (v === 1) act.push(`输出${i + 1} 联动`);
+    else if (v === 3) {
+      act.push(`输出${i + 1} 自锁`);
+      lock = true;
+    } else if (IO_MODE_DEAD[v]) act.push(`输出${i + 1} ${IO_MODE_DEAD[v]}(固件不支持)`);
+  });
+  if (!act.length) return '';
+  const tail = lock
+    ? '　⚠ 自锁实测约 31 次/秒快速通断且周期不可调，只能空载或测试用'
+    : '　联动=输入N触发输出N，断网也能本地动作';
+  return act.join(' · ') + tail;
+});
 
 const ioNote = computed(() => {
   if (ioDemo.value) return '演示数据 · 3 秒刷新';
-  return ioOnline.value ? '在线 · 3 秒刷新' : '离线';
+  if (!ioOnline.value) return '离线';
+  return (ioVia.value === 'lan' ? '内网直连 · ' : '云端 · ') + '3 秒刷新';
 });
 
 async function loadIo(quiet) {
@@ -928,6 +1003,7 @@ async function loadIo(quiet) {
   try {
     const r = await fetchIoStatus();
     ioDemo.value = !!r.demo;
+    ioVia.value = r.via || '';
     ioOnline.value = !!r.online;
     ioError.value = r.online ? '' : (r.error || 'IO 模块未响应');
     if (Array.isArray(r.inputs)) ioInputs.value = r.inputs;
@@ -985,6 +1061,67 @@ async function ioAll(on) {
   }
 }
 
+/* 读取 4 路当前工作模式（只在进页签 / 改完之后读，不跟着 3 秒轮询） */
+async function loadIoMode() {
+  try {
+    const r = await fetchIoMode();
+    if (!r || !Array.isArray(r.modes)) return;
+    ioModes.value = r.modes;
+    // 设备掉电不保存模式，但服务端/App 可能留下 2/4（不可用档）→ 自动拉回普通；3 自锁不动它
+    const bad = [];
+    r.modes.forEach((m, i) => {
+      const v = Number(m);
+      if (v === 2 || v === 4) bad.push(i + 1);
+    });
+    if (!bad.length || ioModeSaving.value) return;
+    ioModeSaving.value = true;
+    try {
+      for (const ch of bad) await setIoMode(ch, 0);
+      const r2 = await fetchIoMode();
+      if (r2 && Array.isArray(r2.modes)) ioModes.value = r2.modes;
+      uni.showToast({ title: '已把不支持的模式切回普通', icon: 'none' });
+    } finally {
+      ioModeSaving.value = false;
+    }
+  } catch (e) {
+    /* 模式读不到不影响开关控制 */
+  }
+}
+
+async function onIoModeChange(e, ch) {
+  const idx = Number(e && e.detail && e.detail.value);
+  const opt = IO_MODE_OPTS[idx];
+  if (!opt || ioModeSaving.value) return;
+  const cur = Number(ioModes.value[ch - 1] || 0);
+  if (opt.v === cur) return;
+  // 自锁会立刻开始高频通断，切之前必须明确告知风险
+  if (opt.v === 3) {
+    const okGo = await new Promise((resolve) => {
+      uni.showModal({
+        title: '切到自锁（有风险）',
+        content: '实测这台设备的自锁档会以约 31 次/秒快速通断，周期设置无效；长时间抖动会烧继电器触点。\n\n请确认输出' + ch + ' 没有接负载，再继续。',
+        confirmText: '仍要切换',
+        cancelText: '取消',
+        success: (r) => resolve(!!r.confirm),
+        fail: () => resolve(false),
+      });
+    });
+    if (!okGo) return;
+  }
+  ioModeSaving.value = true;
+  try {
+    await setIoMode(ch, opt.v, opt.v === 3 ? 5 : undefined);
+    await loadIoMode();
+    await loadIo(true);
+    uni.showToast({ title: '输出' + ch + ' 已设为' + opt.label, icon: 'none' });
+  } catch (err) {
+    uni.showToast({ title: (err && err.message) || '模式下发失败', icon: 'none' });
+    await loadIoMode();
+  } finally {
+    ioModeSaving.value = false;
+  }
+}
+
 function switchTab(t) {
   if (tab.value === t) return;
   tab.value = t;
@@ -994,6 +1131,7 @@ function switchTab(t) {
   if (t === 'io') {
     loadIo();
     startIoPoll();
+    loadIoMode();
   } else {
     stopIoPoll();
   }
@@ -1302,6 +1440,18 @@ async function loadDashboard() {
 
 const dashHosts = computed(() => (dashData.value && Array.isArray(dashData.value.hosts) ? dashData.value.hosts : []));
 
+/** 仪表板主机名 → 对应 IP：优先后端探测到的真实内网 IP（h.ip），探测不到用兜底表 */
+const HOST_IP = {
+  '上海服务器': '139.196.185.197',
+  '本地服务器': '192.168.1.32',
+  '盒子H68k': '192.168.2.31'
+};
+function hostIp(name) {
+  const h = dashHosts.value.find((x) => x.host === name);
+  if (h && h.ip) return h.ip;
+  return HOST_IP[name] || '';
+}
+
 /** 趋势：把 [[ts, v], ...] 摊成柱高数组，只取最近 24 个点 */
 const dashTrend = computed(() => {
   const t = (dashData.value && dashData.value.trend) || {};
@@ -1429,6 +1579,9 @@ const hostNet = ref([]);
 const hostPorts = ref({ available: false, items: [], hint: '' });
 const hostLogs = ref({ available: false, items: [], hint: '' });
 const hostOut = ref({ available: false, summary: '', outages: [], blips: [], links: [] });
+const hostAnalysis = ref(null); // 日志自动分析结果（近 24 小时）
+const hostAnaLoading = ref(false);
+const anaTop = computed(() => (hostAnalysis.value && hostAnalysis.value.top) || []);
 const hostUp = ref(false);
 const hostTs = ref('');
 const logSrc = ref('all');
@@ -1474,6 +1627,8 @@ function openHost(h) {
   hostPorts.value = { available: false, items: [], hint: '' };
   hostLogs.value = { available: false, items: [], hint: '' };
   hostOut.value = { available: false, summary: '', outages: [], blips: [], links: [] };
+  hostAnalysis.value = null;
+  hostAnaLoading.value = false;
   logSrc.value = 'all';
   loadHost();
 }
@@ -1482,29 +1637,61 @@ function closeHost() {
   hostOpen.value = false;
 }
 
+/** 每次 loadHost / 换主机自增：慢接口晚到的结果不能覆盖新主机的数据 */
+let hostSeq = 0;
+
 async function loadHost(quiet = false) {
   if (!ensureLogin()) return;
+  const seq = ++hostSeq;
+  const cur = () => seq === hostSeq;
+  const host = hostName.value;
   if (!quiet) hostLoading.value = true;
   hostBusy.value = true;
-  try {
-    const [d, l, o] = await Promise.all([
-      fetchHostDetail(hostName.value),
-      fetchHostLogs(hostName.value, 100, logSrc.value),
-      fetchHostOutages(hostName.value, 7).catch(() => null),
-    ]);
+  hostAnalysis.value = null;
+  hostAnaLoading.value = true;
+
+  const pDetail = fetchHostDetail(host).then((d) => {
+    if (!cur()) return;
     hostNet.value = Array.isArray(d.net) ? d.net : [];
     hostPorts.value = d.ports || { available: false, items: [], hint: '' };
+    hostLoading.value = false;
+  });
+  const pLogs = fetchHostLogs(host, 100, logSrc.value).then((l) => {
+    if (!cur()) return;
     hostLogs.value = l || { available: false, items: [], hint: '' };
-    hostOut.value = o || { available: false, summary: '', outages: [], blips: [], links: [] };
-    hostTs.value = stamp();
+  });
+  // 断联记录（Prometheus 区间查询）和日志自动分析（规则聚合 + AI 解读）都慢，
+  // 各自回来各自渲染，不再卡着网口/端口/日志一起等
+  const pOut = fetchHostOutages(host, 7)
+    .then((o) => {
+      if (!cur()) return;
+      hostOut.value = o || { available: false, summary: '', outages: [], blips: [], links: [] };
+    })
+    .catch(() => {});
+  const pAna = fetchLogsAnalysis(host, 24)
+    .then((a) => {
+      if (!cur()) return;
+      hostAnalysis.value = a || null;
+    })
+    .catch(() => {})
+    .finally(() => {
+      if (cur()) hostAnaLoading.value = false;
+    });
+
+  try {
+    await Promise.all([pDetail, pLogs]);
+    if (cur()) hostTs.value = stamp();
   } catch (e) {
+    if (!cur()) return;
     const msg = (e && e.message) || '读取失败';
     if (quiet) uni.showToast({ title: msg, icon: 'none' });
     else hostPorts.value = { available: false, items: [], hint: msg };
   } finally {
-    hostLoading.value = false;
-    hostBusy.value = false;
+    if (cur()) hostLoading.value = false;
   }
+  Promise.allSettled([pDetail, pLogs, pOut, pAna]).then(() => {
+    if (cur()) hostBusy.value = false;
+  });
 }
 
 /** 抽屉里的「刷新」：网口 + 端口 + 当前日志一起重取 */
@@ -1722,19 +1909,20 @@ const lastCheckText = computed(() => {
 .page {
   min-height: 100vh;
   box-sizing: border-box;
-  padding: 0 36rpx 60rpx;
+  padding: 0 24rpx 60rpx;
   background: #f7f8fa;
 }
 
-/* 仪表板 / 开关控制：左右页边距同样对齐「工时管理」（24rpx） */
+/* 五个页签统一：页面左右留白 24rpx（与「工时管理」同一条竖线）。
+   仪表板 / 开关控制 / 告警原先用 -12rpx 回补，现在 .page 本身就是 24rpx，回补归零。 */
 .tab-bleed {
-  margin: 0 -12rpx;
+  margin: 0;
 }
 
 /* 告警页签：卡片边距对齐「工时管理」页 —— 页面留白 24rpx、圆角 20rpx、
-   卡片内边距 24rpx、卡片间距 20rpx（.page 本身是 36rpx，这里回补 12rpx）。 */
+   卡片内边距 24rpx、卡片间距 20rpx。 */
 .alerts-bleed {
-  margin: 0 -12rpx;
+  margin: 0;
 }
 /* 底部「推送设置」卡片也按工时管理同款：圆角 20rpx、内边距 24rpx、间距 20rpx */
 .alerts-bleed .card {
@@ -2166,6 +2354,13 @@ const lastCheckText = computed(() => {
   font-size: 15px;
   font-weight: 600;
   color: #0f172a;
+}
+.host-ip {
+  margin-left: 10rpx;
+  font-size: 11px;
+  font-weight: 400;
+  color: #94a3b8;
+  font-family: Menlo, Consolas, monospace;
 }
 .host-meta {
   font-size: 11px;
@@ -2755,6 +2950,12 @@ const lastCheckText = computed(() => {
   font-weight: 600;
   color: #0f172a;
 }
+.hdx-t-ip {
+  font-size: 11px;
+  font-weight: 400;
+  color: #94a3b8;
+  font-family: Menlo, Consolas, monospace;
+}
 .hdx-sub {
   margin-top: 6rpx;
   font-size: 10.5px;
@@ -3020,6 +3221,72 @@ const lastCheckText = computed(() => {
 }
 .hdx-lv-warn {
   color: #ffd28a;
+}
+
+/* 日志自动分析 */
+.hdx-ana {
+  margin-bottom: 12rpx;
+  padding: 14rpx 16rpx;
+  border-radius: 14rpx;
+  background: #f2f6ff;
+  border: 1rpx solid #dbe6fb;
+}
+.hdx-ana-hd {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8rpx;
+}
+.hdx-ana-t {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #1b44a6;
+}
+.hdx-ana-n {
+  font-size: 10px;
+  color: #8b949e;
+}
+.hdx-ana-load {
+  padding: 4rpx 0;
+  font-size: 11px;
+  color: #7b8794;
+}
+.hdx-ana-sum {
+  display: block;
+  margin-bottom: 6rpx;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: #24324a;
+}
+.hdx-ana-item {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  padding: 3rpx 0;
+}
+.hdx-ana-c {
+  width: 72rpx;
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #1b44a6;
+}
+.hdx-ana-s {
+  flex: 1;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: #475569;
+  word-break: break-all;
+}
+.hdx-ana-ai {
+  display: block;
+  margin-top: 8rpx;
+  padding-top: 8rpx;
+  border-top: 1rpx solid #dbe6fb;
+  font-size: 11px;
+  line-height: 1.55;
+  color: #334155;
 }
 
 .hdx-foot {
@@ -3373,6 +3640,33 @@ const lastCheckText = computed(() => {
   margin-left: 16rpx;
   border: 1rpx solid #dbe4f6;
   border-radius: 999rpx;
+}
+.io-mode-pk {
+  margin-right: 12rpx;
+}
+.io-mode {
+  font-size: 24rpx;
+  color: #94a3b8;
+  padding: 6rpx 18rpx;
+  border: 1rpx solid #e5e8ef;
+  border-radius: 999rpx;
+  min-width: 68rpx;
+  text-align: center;
+}
+.io-mode-on {
+  color: #1b44a6;
+  border-color: #bfd0f5;
+  background: #f2f6ff;
+  font-weight: 600;
+}
+.io-mode-tip {
+  padding: 16rpx 0 6rpx;
+  border-top: 1rpx solid #f0f2f5;
+}
+.io-mode-tip-t {
+  font-size: 22rpx;
+  color: #94a3b8;
+  line-height: 1.5;
 }
 .io-sw {
   transform: scale(0.85);

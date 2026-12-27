@@ -37,6 +37,16 @@ export function wgtVersion() {
 	return uni.getStorageSync('wgtVersion') || ''
 }
 
+/** 客户端平台：ios / android（热更新包按平台区分：iOS 包 compilerVersion 5.24，Android 5.15） */
+export function clientPlatform() {
+	try {
+		const p = String(uni.getSystemInfoSync().platform || '').toLowerCase()
+		return p === 'ios' ? 'ios' : 'android'
+	} catch (e) {
+		return 'android'
+	}
+}
+
 /**
  * 拉取更新信息（带缓存，同一次运行同版本只请求一次）
  * 同时上报两个版本号：服务端用 appVersion 判断要不要推全量包，
@@ -55,7 +65,7 @@ export function fetchUpdateInfo(force) {
 		uni.request({
 			url: apiConfig.baseUrl + 'check_update.php',
 			method: 'POST',
-			data: { currentVersion: cur, appVersion: apk, wgtVersion: wgt },
+			data: { currentVersion: cur, appVersion: apk, wgtVersion: wgt, platform: clientPlatform() },
 			success: function(res) {
 				try {
 					const r = typeof res.data === 'string' ? JSON.parse(res.data) : res.data

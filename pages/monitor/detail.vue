@@ -1,9 +1,10 @@
 <template>
   <view class="page">
-    <!-- 顶部剧照：背后一整块，底部渐隐进页面底色 -->
+    <!-- 顶部剧照：全宽铺满，底部渐隐进白底 -->
     <view class="hero">
       <image v-if="backdrop" class="hero-img" :src="backdrop" mode="aspectFill" />
       <view v-else class="hero-img hero-empty"></view>
+      <view class="hero-top"></view>
       <view class="hero-fade"></view>
 
       <view class="hd" :style="{ paddingTop: statusBar + 'px' }">
@@ -27,66 +28,51 @@
     </view>
 
     <view v-else class="body">
-      <!-- 海报 + 基础信息 -->
-      <view class="top">
-        <view class="poster-box">
-          <image v-if="poster" class="poster" :src="poster" mode="aspectFill" />
-          <view v-else class="poster poster-empty">
-            <text class="poster-ph">{{ initial }}</text>
-          </view>
-          <view v-if="playedPct > 0 && !played" class="poster-bar">
-            <view class="poster-bar-in" :style="{ width: playedPct + '%' }"></view>
-          </view>
-        </view>
+      <text class="title">{{ item.Name }}</text>
+      <text v-if="tagline" class="tagline">{{ tagline }}</text>
 
-        <view class="info">
-          <text class="title">{{ item.Name }}</text>
-          <text v-if="tagline" class="tagline">{{ tagline }}</text>
+      <!-- 评分 + 年份/时长 -->
+      <view class="scoreline">
+        <block v-if="score">
+          <text class="sc-num">{{ score }}</text>
+          <text class="sc-unit">分</text>
+          <view class="sc-sep"></view>
+        </block>
+        <text v-if="metaLine" class="sc-meta">{{ metaLine }}</text>
+      </view>
 
-          <view class="meta-row">
-            <text v-if="item.ProductionYear" class="meta">{{ item.ProductionYear }}</text>
-            <text v-if="runtimeMin" class="meta">{{ runtimeMin }} 分钟</text>
-            <text v-if="item.OfficialRating" class="meta-rating">{{ item.OfficialRating }}</text>
-          </view>
-
-          <view v-if="score" class="score-row">
-            <text class="score-star">★</text>
-            <text class="score">{{ score }}</text>
-            <text class="score-of">/ 10</text>
-          </view>
-
-          <view v-if="genres.length" class="chips">
-            <text v-for="g in genres" :key="g" class="chip">{{ g }}</text>
-          </view>
-        </view>
+      <!-- 类型 / 分级 -->
+      <view v-if="genres.length || item.OfficialRating" class="chips">
+        <text v-for="g in genres" :key="g" class="chip">{{ g }}</text>
+        <text v-if="item.OfficialRating" class="chip chip-rate">{{ item.OfficialRating }}</text>
       </view>
 
       <!-- 播放 -->
-      <view class="play-row">
-        <view class="btn-play" hover-class="btn-play-hv" :hover-stay-time="60" @tap="playMain">
-          <text class="btn-play-i">▶</text>
-          <text class="btn-play-t">{{ playLabel }}</text>
+      <view class="playwrap">
+        <view class="play" hover-class="play-hv" :hover-stay-time="60" @tap="playMain">
+          <text class="play-i">▶</text>
+          <text class="play-t">{{ playLabel }}</text>
+          <text v-if="playSub" class="play-s">{{ playSub }}</text>
         </view>
-        <view v-if="resumeSec > 60 && !played" class="btn-restart" hover-class="btn-hv" :hover-stay-time="60" @tap="playFromStart">
-          <text class="btn-restart-t">从头播放</text>
+        <view
+          v-if="resumeSec > 60 && !played && !isSeries"
+          class="restart"
+          hover-class="btn-hv"
+          :hover-stay-time="60"
+          @tap="playFromStart"
+        >
+          <text class="restart-t">从头播放</text>
         </view>
       </view>
 
-      <!-- 简介 -->
-      <view v-if="item.Overview" class="card">
-        <text class="card-h">简介</text>
-        <text class="overview" :class="{ clamp: !ovOpen }">{{ item.Overview }}</text>
-        <text v-if="overviewLong" class="more" @tap="ovOpen = !ovOpen">{{ ovOpen ? '收起' : '展开全部' }}</text>
-      </view>
-
-      <!-- 剧集：季 + 分集 -->
-      <view v-if="isSeries" class="card">
-        <view class="card-hd">
-          <text class="card-h">选集</text>
-          <text v-if="episodes.length" class="card-sub">{{ episodes.length }} 集</text>
+      <!-- 选集：季 + 两列卡片 -->
+      <view v-if="isSeries" class="sec">
+        <view class="sec-hd">
+          <text class="sec-h">选集</text>
+          <text v-if="episodes.length" class="sec-sub">共 {{ episodes.length }} 集</text>
         </view>
 
-        <scroll-view v-if="seasons.length > 1" scroll-x class="seasons">
+        <scroll-view v-if="seasons.length > 1" scroll-x class="seasons" :show-scrollbar="false">
           <view
             v-for="s in seasons"
             :key="s.Id"
@@ -102,36 +88,46 @@
 
         <text v-if="epLoading" class="ep-tip">正在读取分集…</text>
         <text v-else-if="epErr" class="ep-err">{{ epErr }}</text>
-        <view v-else class="ep-list">
+        <view v-else class="eps">
           <view
-            v-for="ep in episodes"
+            v-for="(ep, i) in episodes"
             :key="ep.Id"
-            class="ep-row"
+            class="ep"
             hover-class="ep-hv"
             :hover-stay-time="60"
             @tap="playEpisode(ep)"
           >
-            <view class="ep-thumb">
-              <image v-if="epImg(ep)" class="ep-thumb-i" :src="epImg(ep)" mode="aspectFill" />
-              <view v-else class="ep-thumb-i ep-thumb-ph"></view>
-              <view v-if="epPct(ep) > 0" class="ep-thumb-bar">
-                <view class="ep-thumb-in" :style="{ width: epPct(ep) + '%' }"></view>
+            <view class="ep-pic">
+              <image v-if="epImg(ep)" class="ep-pic-i" :src="epImg(ep)" mode="aspectFill" />
+              <view v-else class="ep-pic-i ep-pic-ph"></view>
+              <view class="ep-n">
+                <text class="ep-n-t">第 {{ epNum(ep, i) }} 集</text>
+              </view>
+              <view v-if="epPct(ep) > 0" class="ep-bar">
+                <view class="ep-bar-i" :style="{ width: epPct(ep) + '%' }"></view>
               </view>
             </view>
-            <view class="ep-mid">
-              <text class="ep-no">{{ epNo(ep) }}</text>
-              <text class="ep-name">{{ ep.Name || '未命名' }}</text>
-              <text v-if="epSub(ep)" class="ep-sub">{{ epSub(ep) }}</text>
-            </view>
-            <text class="ep-go">›</text>
+            <text v-if="epName(ep)" class="ep-name">{{ epName(ep) }}</text>
+            <text class="ep-sub">{{ epSub(ep) }}</text>
           </view>
         </view>
       </view>
 
+      <!-- 简介 -->
+      <view v-if="item.Overview" class="sec">
+        <view class="sec-hd">
+          <text class="sec-h">简介</text>
+        </view>
+        <text class="overview" :class="{ clamp: !ovOpen }">{{ item.Overview }}</text>
+        <text v-if="overviewLong" class="more" @tap="ovOpen = !ovOpen">{{ ovOpen ? '收起' : '展开全部' }}</text>
+      </view>
+
       <!-- 演职员 -->
-      <view v-if="people.length" class="card">
-        <text class="card-h">演职员</text>
-        <scroll-view scroll-x class="people">
+      <view v-if="people.length" class="sec">
+        <view class="sec-hd">
+          <text class="sec-h">演职员</text>
+        </view>
+        <scroll-view scroll-x class="people" :show-scrollbar="false">
           <view v-for="p in people" :key="p.Id + p.Name" class="person">
             <image v-if="personImg(p)" class="person-i" :src="personImg(p)" mode="aspectFill" />
             <view v-else class="person-i person-ph">
@@ -224,13 +220,6 @@ function jfReq(path, method, body) {
 
 /* ---------------- 图片 ---------------- */
 
-const poster = computed(() => {
-  const it = item.value;
-  const tag = it && it.ImageTags && it.ImageTags.Primary;
-  if (!tag) return '';
-  return `${base()}/Items/${it.Id}/Images/Primary?maxWidth=520&tag=${tag}&ApiKey=${token()}`;
-});
-
 const backdrop = computed(() => {
   const it = item.value;
   const tags = (it && it.BackdropImageTags) || [];
@@ -252,11 +241,6 @@ function epImg(ep) {
 /* ---------------- 展示字段 ---------------- */
 
 const isSeries = computed(() => !!item.value && item.value.Type === 'Series');
-
-const initial = computed(() => {
-  const n = (item.value && item.value.Name) || '';
-  return n ? n.slice(0, 1) : '影';
-});
 
 const tagline = computed(() => {
   const t = (item.value && item.value.Taglines) || [];
@@ -300,16 +284,59 @@ const played = computed(() => {
   return !!u.Played;
 });
 
-const playedPct = computed(() => {
-  const total = (item.value && item.value.RunTimeTicks) || 0;
-  if (!total || !resumeSec.value || played.value) return 0;
-  return Math.min(100, Math.round((resumeSec.value * 10000000 / total) * 100));
+// 剧集：主按钮要播的那一集（接着上次看的，没有就第一集）
+const nextEp = computed(() => {
+  if (!isSeries.value) return null;
+  const list = episodes.value || [];
+  return (
+    list.find((e) => {
+      const u = e.UserData || {};
+      return !u.Played && u.PlaybackPositionTicks;
+    }) ||
+    list.find((e) => !(e.UserData || {}).Played) ||
+    list[0] ||
+    null
+  );
 });
 
+function clock(sec) {
+  const n = Math.max(0, Math.round(sec || 0));
+  const m = Math.floor(n / 60);
+  const s2 = n % 60;
+  return `${m}:${String(s2).padStart(2, '0')}`;
+}
+
 const playLabel = computed(() => {
+  if (isSeries.value) {
+    const ep = nextEp.value;
+    const u = (ep && ep.UserData) || {};
+    if (u.PlaybackPositionTicks && !u.Played) return '继续观看';
+    return '播放';
+  }
   if (played.value) return '重新播放';
   if (resumeSec.value > 60) return '继续观看';
-  return isSeries.value ? '从第一集开始' : '播放';
+  return '播放';
+});
+
+const playSub = computed(() => {
+  if (isSeries.value) {
+    const ep = nextEp.value;
+    if (!ep) return '';
+    const u = ep.UserData || {};
+    const sec = Math.round((u.PlaybackPositionTicks || 0) / 10000000);
+    const base = `第 ${ep.IndexNumber || 1} 集`;
+    return sec > 5 ? `${base} · ${clock(sec)}` : base;
+  }
+  if (resumeSec.value > 60 && !played.value) return `看到 ${clock(resumeSec.value)}`;
+  return '';
+});
+
+const metaLine = computed(() => {
+  const it = item.value || {};
+  const parts = [];
+  if (it.ProductionYear) parts.push(String(it.ProductionYear));
+  if (runtimeMin.value) parts.push(`${runtimeMin.value} 分钟`);
+  return parts.join(' · ');
 });
 
 /* ---------------- 加载 ---------------- */
@@ -385,6 +412,19 @@ function pickSeason(id) {
 
 /* ---------------- 分集信息 ---------------- */
 
+function epNum(ep, i) {
+  const n = ep && ep.IndexNumber;
+  return n || i + 1;
+}
+
+// 卡片标题：把「第 1 集：」这种前缀剥掉（角标已经写了第几集）
+function epName(ep) {
+  let n = ((ep && ep.Name) || '').trim();
+  if (!n) return '';
+  n = n.replace(/^第\s*\d+\s*集\s*[：:·\-—]?\s*/, '');
+  return n;
+}
+
 function epNo(ep) {
   const s = ep && ep.ParentIndexNumber;
   const n = ep && ep.IndexNumber;
@@ -422,15 +462,7 @@ function goPlayer(id, label, startSec) {
 function playMain() {
   if (!item.value) return;
   if (isSeries.value) {
-    // 剧集：优先接着上次看的那一集，没有就看第一集
-    const next =
-      episodes.value.find((e) => {
-        const u = e.UserData || {};
-        return !u.Played && u.PlaybackPositionTicks;
-      }) ||
-      episodes.value.find((e) => !(e.UserData || {}).Played) ||
-      episodes.value[0];
-    if (next) playEpisode(next);
+    if (nextEp.value) playEpisode(nextEp.value);
     return;
   }
   goPlayer(itemId, item.value.Name || '播放', resumeSec.value);
@@ -481,7 +513,7 @@ onShow(() => {
 <style scoped>
 .page {
   min-height: 100vh;
-  background: #f7f8fa;
+  background: #ffffff;
   padding-bottom: 40rpx;
 }
 
@@ -490,7 +522,7 @@ onShow(() => {
 .hero {
   position: relative;
   width: 100%;
-  height: 470rpx;
+  height: 430rpx;
   overflow: hidden;
   background: #0b1020;
 }
@@ -501,15 +533,23 @@ onShow(() => {
 .hero-empty {
   background: linear-gradient(135deg, #1b44a6 0%, #0b1020 100%);
 }
-/* 底部渐隐：必须一直过渡到页面底色，
-   否则海报/标题会落在剧照的深色区上，深色字看不见 */
+/* 顶部压一层渐隐，保证状态栏上的图标/返回键在亮剧照上也能看清 */
+.hero-top {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 240rpx;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.42) 0%, rgba(0, 0, 0, 0) 100%);
+}
+/* 底部渐隐：一直过渡到白底，标题才不会被剧照压住 */
 .hero-fade {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 300rpx;
-  background: linear-gradient(to bottom, rgba(247, 248, 250, 0) 0%, #f7f8fa 88%);
+  height: 200rpx;
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.7) 45%, #ffffff 78%, #ffffff 100%);
 }
 
 .hd {
@@ -526,10 +566,10 @@ onShow(() => {
   flex: 1;
 }
 .back {
-  width: 72rpx;
-  height: 72rpx;
-  border-radius: 36rpx;
-  background: rgba(0, 0, 0, 0.34);
+  width: 66rpx;
+  height: 66rpx;
+  border-radius: 33rpx;
+  background: rgba(0, 0, 0, 0.32);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -539,8 +579,9 @@ onShow(() => {
   background: rgba(0, 0, 0, 0.5);
 }
 .back-i {
-  width: 34rpx;
-  height: 34rpx;
+  width: 36rpx;
+  height: 36rpx;
+  filter: invert(1);
 }
 
 /* ---------- 状态 ---------- */
@@ -577,204 +618,157 @@ onShow(() => {
   opacity: 0.82;
 }
 
-/* ---------- 海报 + 信息 ---------- */
+/* ---------- 标题 / 评分 ---------- */
 
 .body {
-  margin-top: -80rpx;
+  margin-top: -50rpx;
   position: relative;
   padding: 0 32rpx;
 }
 
-.top {
-  display: flex;
-  flex-direction: row;
-}
-
-.poster-box {
-  width: 214rpx;
-  flex-shrink: 0;
-  border-radius: 18rpx;
-  overflow: hidden;
-  background: #e2e8f0;
-  box-shadow: 0 10rpx 30rpx rgba(15, 23, 42, 0.22);
-  position: relative;
-}
-.poster {
-  width: 214rpx;
-  height: 320rpx;
-  display: block;
-}
-.poster-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: linear-gradient(135deg, #1b44a6, #0b1020);
-}
-.poster-ph {
-  color: #fff;
-  font-size: 76rpx;
-  font-weight: 700;
-}
-.poster-bar {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 8rpx;
-  background: rgba(0, 0, 0, 0.4);
-}
-.poster-bar-in {
-  height: 8rpx;
-  background: #4a7bff;
-}
-
-.info {
-  flex: 1;
-  min-width: 0;
-  margin-left: 24rpx;
-  padding-top: 96rpx;
-}
 .title {
   display: block;
   font-size: 40rpx;
   font-weight: 700;
   color: #0f172a;
   line-height: 1.32;
+  letter-spacing: 0.4rpx;
 }
 .tagline {
   display: block;
   margin-top: 10rpx;
   font-size: 24rpx;
-  color: #7c8798;
+  color: #8a94a6;
   line-height: 1.5;
 }
-.meta-row {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  flex-wrap: wrap;
-  margin-top: 14rpx;
-}
-.meta {
-  font-size: 24rpx;
-  color: #64748b;
-  margin-right: 18rpx;
-}
-.meta-rating {
-  font-size: 20rpx;
-  color: #64748b;
-  border: 1rpx solid #cbd5e1;
-  border-radius: 6rpx;
-  padding: 2rpx 10rpx;
-}
-.score-row {
+
+.scoreline {
   display: flex;
   flex-direction: row;
   align-items: baseline;
-  margin-top: 12rpx;
+  margin-top: 20rpx;
 }
-.score-star {
-  font-size: 24rpx;
-  color: #f59e0b;
-}
-.score {
-  margin-left: 6rpx;
-  font-size: 32rpx;
+.sc-num {
+  font-size: 48rpx;
   font-weight: 700;
-  color: #0f172a;
+  color: #111827;
+  line-height: 1;
+  letter-spacing: -0.6rpx;
 }
-.score-of {
+.sc-unit {
+  font-size: 23rpx;
+  font-weight: 600;
+  color: #111827;
   margin-left: 4rpx;
-  font-size: 20rpx;
+}
+.sc-sep {
+  align-self: center;
+  width: 2rpx;
+  height: 26rpx;
+  background: #e2e8f0;
+  margin: 0 19rpx;
+}
+.sc-meta {
+  font-size: 23rpx;
   color: #94a3b8;
 }
+
 .chips {
   display: flex;
   flex-direction: row;
   flex-wrap: wrap;
-  margin-top: 14rpx;
+  margin-top: 20rpx;
 }
 .chip {
   font-size: 22rpx;
-  color: #1b44a6;
-  background: rgba(27, 68, 166, 0.09);
+  color: #64748b;
+  background: #f1f5f9;
   border-radius: 8rpx;
-  padding: 5rpx 14rpx;
-  margin: 0 10rpx 10rpx 0;
+  padding: 7rpx 15rpx;
+  margin: 0 12rpx 12rpx 0;
+}
+.chip-rate {
+  background: #ffffff;
+  border: 1rpx solid #dbe2ea;
+  border-radius: 6rpx;
+  font-size: 21rpx;
+  padding: 5rpx 12rpx;
 }
 
 /* ---------- 播放按钮 ---------- */
 
-.play-row {
-  display: flex;
-  flex-direction: column;
-  margin-top: 36rpx;
+.playwrap {
+  margin-top: 27rpx;
 }
-.btn-play {
-  height: 92rpx;
-  border-radius: 18rpx;
+.play {
+  height: 88rpx;
+  border-radius: 20rpx;
   background: #1b44a6;
   display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 8rpx 20rpx rgba(27, 68, 166, 0.28);
+  box-shadow: 0 12rpx 27rpx rgba(27, 68, 166, 0.22);
 }
-.btn-play-hv {
+.play-hv {
   background: #17398f;
 }
-.btn-play-i {
-  color: #fff;
-  font-size: 26rpx;
+.play-i {
+  font-size: 28rpx;
+  color: #ffffff;
   margin-right: 12rpx;
 }
-.btn-play-t {
-  color: #fff;
-  font-size: 30rpx;
+.play-t {
+  font-size: 29rpx;
   font-weight: 600;
+  color: #ffffff;
+  letter-spacing: 0.4rpx;
 }
-.btn-restart {
-  align-self: center;
-  margin-top: 18rpx;
-  padding: 10rpx 28rpx;
-  border-radius: 999rpx;
-  background: #eef1f5;
-}
-.btn-restart-t {
+.play-s {
   font-size: 24rpx;
-  color: #475569;
+  color: rgba(255, 255, 255, 0.72);
+  margin-left: 14rpx;
+}
+.restart {
+  margin-top: 21rpx;
+  display: flex;
+  flex-direction: row;
+  justify-content: center;
+}
+.restart-t {
+  font-size: 24rpx;
+  color: #1b44a6;
 }
 
-/* ---------- 卡片 ---------- */
+/* ---------- 区块 ---------- */
 
-.card {
-  margin-top: 28rpx;
-  background: #fff;
-  border-radius: 24rpx;
-  padding: 28rpx 26rpx;
+.sec {
+  margin-top: 46rpx;
+  border-top: 1rpx solid #f1f5f9;
+  padding-top: 31rpx;
 }
-.card-hd {
+.sec-hd {
   display: flex;
   flex-direction: row;
   align-items: baseline;
-  justify-content: space-between;
 }
-.card-h {
-  display: block;
-  font-size: 30rpx;
+.sec-h {
+  font-size: 29rpx;
   font-weight: 700;
   color: #0f172a;
+  letter-spacing: 0.4rpx;
 }
-.card-sub {
-  font-size: 24rpx;
+.sec-sub {
+  margin-left: auto;
+  font-size: 23rpx;
   color: #94a3b8;
 }
 .overview {
   display: block;
-  margin-top: 16rpx;
-  font-size: 26rpx;
+  margin-top: 20rpx;
+  font-size: 25rpx;
   color: #475569;
-  line-height: 1.75;
+  line-height: 1.72;
 }
 .clamp {
   overflow: hidden;
@@ -785,7 +779,7 @@ onShow(() => {
 }
 .more {
   display: block;
-  margin-top: 14rpx;
+  margin-top: 15rpx;
   font-size: 24rpx;
   color: #1b44a6;
 }
@@ -794,29 +788,29 @@ onShow(() => {
 
 .seasons {
   white-space: nowrap;
-  margin-top: 20rpx;
+  margin-top: 23rpx;
 }
 .season {
   display: inline-flex;
   align-items: center;
-  padding: 12rpx 26rpx;
+  padding: 12rpx 25rpx;
   border-radius: 999rpx;
-  background: #eef1f5;
-  margin-right: 14rpx;
+  background: #f1f5f9;
+  margin-right: 15rpx;
 }
 .season.on {
-  background: #1b44a6;
+  background: #e8effc;
 }
 .season-t {
   font-size: 24rpx;
-  color: #475569;
+  color: #64748b;
 }
 .season.on .season-t {
-  color: #fff;
+  color: #1b44a6;
   font-weight: 600;
 }
 
-/* ---------- 分集 ---------- */
+/* ---------- 分集卡片（两列） ---------- */
 
 .ep-tip,
 .ep-err {
@@ -828,102 +822,102 @@ onShow(() => {
 .ep-err {
   color: #dc2626;
 }
-.ep-list {
-  margin-top: 12rpx;
-}
-.ep-row {
+.eps {
   display: flex;
   flex-direction: row;
-  align-items: center;
-  padding: 18rpx 0;
-  border-bottom: 1rpx solid #f1f5f9;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-top: 23rpx;
 }
-.ep-row:last-child {
-  border-bottom: none;
+.ep {
+  width: 333rpx;
+  margin-bottom: 26rpx;
 }
 .ep-hv {
-  background: #f8fafc;
+  opacity: 0.78;
 }
-.ep-thumb {
-  width: 168rpx;
-  height: 96rpx;
-  border-radius: 10rpx;
-  overflow: hidden;
-  flex-shrink: 0;
-  background: #e2e8f0;
+.ep-pic {
   position: relative;
+  width: 333rpx;
+  height: 188rpx;
+  border-radius: 15rpx;
+  overflow: hidden;
+  background: #334155;
 }
-.ep-thumb-i {
-  width: 168rpx;
-  height: 96rpx;
+.ep-pic-i {
+  width: 333rpx;
+  height: 188rpx;
   display: block;
 }
-.ep-thumb-ph {
-  background: linear-gradient(135deg, #cbd5e1, #94a3b8);
+.ep-pic-ph {
+  background: linear-gradient(150deg, #cbd5e1, #94a3b8);
 }
-.ep-thumb-bar {
+.ep-n {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 6rpx;
-  background: rgba(0, 0, 0, 0.35);
+  height: 42rpx;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.62) 100%);
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding-left: 12rpx;
 }
-.ep-thumb-in {
-  height: 6rpx;
-  background: #4a7bff;
+.ep-n-t {
+  font-size: 20rpx;
+  color: #ffffff;
+  letter-spacing: 0.8rpx;
 }
-.ep-mid {
-  flex: 1;
-  min-width: 0;
-  margin-left: 20rpx;
+.ep-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 5rpx;
+  background: rgba(255, 255, 255, 0.28);
 }
-.ep-no {
-  display: block;
-  font-size: 21rpx;
-  color: #1b44a6;
-  font-weight: 600;
-  letter-spacing: 0.5rpx;
+.ep-bar-i {
+  height: 5rpx;
+  background: #3b82f6;
 }
 .ep-name {
   display: block;
-  margin-top: 4rpx;
-  font-size: 27rpx;
+  margin-top: 12rpx;
+  font-size: 24rpx;
   color: #0f172a;
+  line-height: 1.4;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
 }
 .ep-sub {
   display: block;
-  margin-top: 4rpx;
-  font-size: 22rpx;
+  margin-top: 6rpx;
+  font-size: 21rpx;
   color: #94a3b8;
-}
-.ep-go {
-  font-size: 34rpx;
-  color: #cbd5e1;
-  margin-left: 12rpx;
 }
 
 /* ---------- 演职员 ---------- */
 
 .people {
   white-space: nowrap;
-  margin-top: 20rpx;
+  margin-top: 27rpx;
 }
 .person {
   display: inline-flex;
   flex-direction: column;
   align-items: center;
-  width: 132rpx;
-  margin-right: 18rpx;
+  width: 112rpx;
+  margin-right: 20rpx;
   vertical-align: top;
 }
 .person-i {
-  width: 108rpx;
-  height: 108rpx;
-  border-radius: 54rpx;
+  width: 100rpx;
+  height: 100rpx;
+  border-radius: 50rpx;
   background: #e2e8f0;
 }
 .person-ph {
@@ -939,10 +933,10 @@ onShow(() => {
 }
 .person-n {
   display: block;
-  margin-top: 10rpx;
+  margin-top: 12rpx;
   font-size: 22rpx;
   color: #0f172a;
-  max-width: 132rpx;
+  max-width: 112rpx;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -950,10 +944,10 @@ onShow(() => {
 }
 .person-r {
   display: block;
-  margin-top: 2rpx;
+  margin-top: 4rpx;
   font-size: 20rpx;
   color: #94a3b8;
-  max-width: 132rpx;
+  max-width: 112rpx;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

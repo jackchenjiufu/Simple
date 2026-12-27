@@ -12,10 +12,17 @@ import apiConfig from './utils/api.js';
 import { applyTabPermTwice } from './utils/perm.js';
 import { compareVersion } from './utils/version.js';
 import { currentVersion, fetchUpdateInfo } from './utils/update.js';
+import { startAlertWatch } from './utils/alert-push.js';
 
 export default {
 	globalData: { userInfo: null },
 	onLaunch: function() {
+		// #ifdef MP-WEIXIN
+		// 小程序端：初始化云开发（apiProxy 云函数免备案代理，见 cloudfunctions/apiProxy）
+		if (typeof wx !== 'undefined' && wx.cloud) {
+			wx.cloud.init({ env: 'simple-d7gz16kozecf909c2', traceUser: true });
+		}
+		// #endif
 		// 拉取后端当前 API 版本（后台切换 v1/v2 后 App 自动跟随）
 		this.fetchApiVersion();
 		var loginPages = [
@@ -95,6 +102,9 @@ export default {
 		applyTabPermTwice();
 		// 在线时长心跳（等级成长值：每10分钟 +1）
 		this.startHeartbeat();
+		// 告警系统通知：App 自己轮询告警接口，新告警发本地通知（iOS 走不了 APNs，只能这样）
+		// 故意不在 onHide 停：停了进后台就收不到通知
+		startAlertWatch();
 	},
 	onHide: function() {
 		this.stopHeartbeat();
@@ -147,6 +157,12 @@ export default {
 		// 更新提示抽屉在 components/update-sheet，两者共用 utils/update.js 的请求缓存
 		silentCheckWgt() {
 			// #ifdef APP-PLUS
+			// HBuilderX 标准基座（真机运行）不参与 wgt 静默热更新：
+			// 基座自带的 uni-app SDK 是 HBuilderX 的版本（如 5.39），而线上 wgt 是给
+			// 离线 SDK 5.15 的安装包编译的；装进去下次启动就会弹
+			// 「HBuilderX 5.15 编译 / 手机端 SDK 5.39 版本不匹配」。
+			// 标准基座真机运行时 plus.runtime.appid 固定是 HBuilder。
+			if (typeof plus !== 'undefined' && plus.runtime && plus.runtime.appid === 'HBuilder') return;
 			var curVer = currentVersion();
 			if (this._lastCheckVer === curVer) return;
 			this._lastCheckVer = curVer;
@@ -221,6 +237,13 @@ export default {
 			return;
 			// #endif
 			// #ifdef APP-PLUS
+			// HBuilderX 标准基座（真机运行）不装任何 wgt / apk（原因见 silentCheckWgt）
+			if (typeof plus !== 'undefined' && plus.runtime && plus.runtime.appid === 'HBuilder') {
+				uni.removeStorageSync("pendingWgtPath");
+				uni.removeStorageSync("pendingApkPath");
+				uni.removeStorageSync("pendingWgtVersion");
+				return;
+			}
 			var wgtPath = uni.getStorageSync("pendingWgtPath");
 			var apkPath = uni.getStorageSync("pendingApkPath");
 			var pendingVer = uni.getStorageSync("pendingWgtVersion");

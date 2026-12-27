@@ -193,13 +193,35 @@ export default {
 			}
 		},
 
+		/** 设备标识：多设备登录名额按设备算（同一台设备重新登录只占一个名额） */
+		getDeviceInfo() {
+			let id = '';
+			try {
+				if (typeof plus !== 'undefined' && plus.device && plus.device.uuid) id = String(plus.device.uuid);
+			} catch (e) {}
+			if (!id) {
+				id = uni.getStorageSync('device_uid') || '';
+				if (!id) {
+					id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+					uni.setStorageSync('device_uid', id);
+				}
+			}
+			let name = '';
+			try {
+				const si = uni.getSystemInfoSync();
+				name = ((si.brand || '') + ' ' + (si.model || '')).trim();
+			} catch (e) {}
+			return { device_id: id, device_name: name };
+		},
+
 		async login() {
 			this.loading = true;
 			try {
+				const device = this.getDeviceInfo();
 				const res = await uni.request({
 					url: apiConfig.baseUrl + 'login.php',
 					method: 'POST',
-					data: { username: this.username, password: this.password },
+					data: { username: this.username, password: this.password, device_id: device.device_id, device_name: device.device_name },
 					header: { 'Content-Type': 'application/json' }
 				});
 				this.loading = false;

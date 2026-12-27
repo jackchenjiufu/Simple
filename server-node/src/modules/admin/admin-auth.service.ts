@@ -45,7 +45,10 @@ export class AdminAuthService {
     if (uid > 0) {
       // 用户级 token 必须与 uid 同属一人
       if (isUserToken) {
-        const [chk] = await db.query('SELECT id FROM users WHERE id = ? AND auth_token = ? LIMIT 1', [uid, adminToken]);
+        const [chk] = await db.query(
+          'SELECT id FROM users WHERE id = ? AND auth_token = ? UNION ALL SELECT user_id AS id FROM user_tokens WHERE user_id = ? AND token = ? LIMIT 1',
+          [uid, adminToken, uid, adminToken],
+        );
         if (!(chk as unknown[]).length) return null;
       }
       const [rows] = await db.query('SELECT id, username, role FROM users WHERE id = ? LIMIT 1', [uid]);
@@ -55,7 +58,10 @@ export class AdminAuthService {
 
     // 用户级 auth_token 识别（旧版 App 请求带自身 token）
     if (isUserToken) {
-      const [rows] = await db.query('SELECT id, username, role FROM users WHERE auth_token = ? LIMIT 1', [adminToken]);
+      const [rows] = await db.query(
+        'SELECT id, username, role FROM users WHERE auth_token = ? UNION ALL SELECT u.id, u.username, u.role FROM users u JOIN user_tokens ut ON ut.user_id = u.id WHERE ut.token = ? LIMIT 1',
+        [adminToken, adminToken],
+      );
       const u = (rows as Array<{ id: number | string; username: string; role: string | null }>)[0];
       if (u && ['super_admin', 'admin', 'editor'].includes(String(u.role || ''))) {
         return { id: toInt(u.id), username: u.username, role: String(u.role) };
@@ -114,8 +120,8 @@ export class AdminAuthService {
       } else if (adminToken.length >= 32 && /^[0-9a-f]+$/i.test(adminToken)) {
         // 用户级 token：仅后台角色
         const [rows] = await db.query(
-          "SELECT id, username, role FROM users WHERE auth_token = ? LIMIT 1",
-          [adminToken],
+          "SELECT id, username, role FROM users WHERE auth_token = ? UNION ALL SELECT u.id, u.username, u.role FROM users u JOIN user_tokens ut ON ut.user_id = u.id WHERE ut.token = ? LIMIT 1",
+          [adminToken, adminToken],
         );
         const u = (rows as Array<{ id: number | string; username: string; role: string | null }>)[0];
         if (u && ['super_admin', 'admin', 'editor'].includes(String(u.role || ''))) {

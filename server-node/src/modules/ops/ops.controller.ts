@@ -26,13 +26,15 @@ export class OpsController {
   @Post('check_update')
   async checkUpdatePost(@Body() body: Record<string, unknown>, @Query() query: Record<string, string | undefined>, @Req() req: Request, @Res() res: Response) {
     const host = (req.headers['host'] as string) || '';
-    return respond(res, await this.ops.checkUpdate(body, query, host));
+    const ua = (req.headers['user-agent'] as string) || '';
+    return respond(res, await this.ops.checkUpdate(body, query, host, ua));
   }
 
   @Get('check_update')
   async checkUpdateGet(@Query() query: Record<string, string | undefined>, @Req() req: Request, @Res() res: Response) {
     const host = (req.headers['host'] as string) || '';
-    return respond(res, await this.ops.checkUpdate({}, query, host));
+    const ua = (req.headers['user-agent'] as string) || '';
+    return respond(res, await this.ops.checkUpdate({}, query, host, ua));
   }
 }
 
