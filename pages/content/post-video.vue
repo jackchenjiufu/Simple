@@ -16,7 +16,7 @@
 				</view>
 				<view class="video-pick" v-else @click="chooseVideo">
 					<text class="pick-plus">＋</text>
-					<text class="pick-txt">{{ uploading ? '上传中...' : '选择视频（MP4/MOV，≤50MB，≤5 分钟）' }}</text>
+					<text class="pick-txt">{{ uploading ? '上传中...' : '选择视频（mp4/mov/avi，≤200MB，≤5 分钟）' }}</text>
 				</view>
 
 				<!-- 封面（可选） -->
@@ -32,7 +32,7 @@
 				</view>
 
 				<input class="title-input" v-model="title" maxlength="40" placeholder="标题（选填，最多 40 字）" placeholder-class="ph" />
-				<textarea class="content-input" v-model="content" maxlength="1000" placeholder="说点什么…（必填，1-1000 字）" placeholder-class="ph" />
+				<textarea class="content-input" v-model="content" maxlength="1000" placeholder="说点什么…（选填，最多 1000 字）" placeholder-class="ph" />
 				<input class="tags-input" v-model="tagsText" maxlength="60" placeholder="话题标签，逗号分隔，最多 3 个（选填）" placeholder-class="ph" />
 
 				<view class="err-tip" v-if="error"><text>{{ error }}</text></view>
@@ -68,7 +68,7 @@ export default {
 			return (this.tagsText || '').split(/[,，\s]+/).map(t => t.trim()).filter(Boolean).slice(0, 3);
 		},
 		canSubmit() {
-			return !!this.videoUrl && this.content.trim().length >= 1;
+			return !!this.videoUrl;
 		}
 	},
 	onLoad() {
@@ -149,7 +149,7 @@ export default {
 			if (!this.videoUrl) { this.error = '请先选择视频'; return; }
 			if (this.title.length > 40) { this.error = '标题最多 40 字'; return; }
 			const body = (this.content || '').trim();
-			if (body.length < 1 || body.length > 1000) { this.error = '内容需 1-1000 字'; return; }
+			if (body.length > 1000) { this.error = '内容最多 1000 字'; return; }
 			if (!uni.getStorageSync('token')) { uni.navigateTo({ url: '/pages/auth/login' }); return; }
 			this.submitting = true;
 			try {

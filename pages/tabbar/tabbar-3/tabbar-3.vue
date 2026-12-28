@@ -144,6 +144,21 @@ export default {
 		this.statusBarHeight = info.statusBarHeight || 0;
 		this.load(true);
 	},
+	onShow() {
+		const ds = uni.getStorageSync('discover_search');
+		if (ds && typeof ds === 'object') {
+			uni.removeStorageSync('discover_search');
+			const src = ds.source || '';
+			if (['微博', '头条', '知乎'].indexOf(src) >= 0 && src !== this.activeSource) {
+				this.activeSource = src;
+				this.searchList = [];
+				this.searchOffset = 0;
+				this.searchHasMore = true;
+				if (!this.cache[src].loaded) this.load(true);
+			}
+			this.keyword = ds.keyword || '';
+		}
+	},
 	onUnload() {
 		if (this._debounceTimer) clearTimeout(this._debounceTimer);
 	},
@@ -216,10 +231,7 @@ export default {
 					let arr = (result.data.articles || []).map(a => ({ ...a, date: a.date || a.created_at || '' }));
 					const total = result.data.total || arr.length;
 					if (useSearch) {
-						// 接口若尚未支持 q（未过滤）则前端兜底过滤
-						const kw = q.toLowerCase();
-						const check = (it) => (((it.title || '') + ' ' + (it.content || it.excerpt || '') + ' ' + (it.author || '') + ' ' + (it.tags || []).join(' ')).toLowerCase().indexOf(kw) >= 0);
-						if (arr.length > 0 && !arr.every(check)) arr = arr.filter(check);
+						// 服务端 keyword 搜索（OpenAPI v1.0.4），客户端不再过滤
 						this.searchList = firstPage ? arr : this.searchList.concat(arr);
 						this.searchOffset = this.searchList.length;
 						this.searchTotal = total;

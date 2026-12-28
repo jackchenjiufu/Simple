@@ -6,6 +6,8 @@
 			class="scroll-area"
 			scroll-y="true"
 			show-scrollbar="false"
+			:scroll-top="scrollTop"
+			v-if="!articleMissing"
 		>
 			<!-- 封面大图 -->
 			<view class="hero-section" v-if="article.image_url || article.cover">
@@ -14,39 +16,49 @@
 					:src="article.image_url || article.cover"
 					mode="aspectFill"
 				></image>
-				<view class="hero-overlay">
-					<view class="hero-category" v-if="article.category">
-						<text>{{ article.category }}</text>
-					</view>
-				</view>
 			</view>
 
 			<!-- 文章头部 -->
 			<view class="article-header">
-				<view class="header-accent" v-if="!article.image_url && !article.cover">
-					<view class="accent-line"></view>
+				<view class="meta-line">
+					<view class="src-pill" v-if="displaySource">
+						<view class="src-dot" :style="{ background: srcColor }"></view>
+						<text class="src-name">{{ displaySource }}</text>
+					</view>
+					<text class="meta-date" v-if="formatDate">{{ formatDate }}</text>
+					<text class="meta-chip" v-for="(tg, ti) in headerTags" :key="ti">{{ tg }}</text>
 				</view>
 				<text class="article-title">{{ article.title || '无标题' }}</text>
-				<view class="author-card">
-					<image class="author-avatar" :src="avatarUrl" mode="aspectFill" @click="chatWith(article.user_id, article.author)"></image>
-					<view class="author-meta">
-						<view class="author-name-row">
-							<text class="author-name">{{ article.author || '未知作者' }}</text>
-							<text v-if="isBadgeRole(article.author_role)" class="role-badge" :style="badgeStyle(article.author_role)">{{ badgeLabel(article.author_role) }}</text>
-							<text class="role-badge level" v-if="article.author_level > 0">Lv.{{ article.author_level }}</text>
-						</view>
-						<view class="meta-row">
-							<text class="meta-item">{{ formatDate }}</text>
-							<text class="meta-dot">·</text>
-							<text class="meta-item">{{ readingTime }} 分钟阅读</text>
-						</view>
-					</view>
-				</view>
+				<text class="article-lead" v-if="articleLead">{{ articleLead }}</text>
 			</view>
 
 			<!-- 正文 -->
 			<view class="article-body" id="article-body">
-				<view class="section-text" v-html="sanitizedContent"></view>
+				<!-- 热榜榜单（原生节点，整行可点） -->
+				<block v-if="hotData.items.length">
+					<view class="rank-list">
+						<view
+							class="rank-row"
+							:class="{ first: i === 0 }"
+							hover-class="rank-hover"
+							:hover-stay-time="80"
+							v-for="(it, i) in hotData.items"
+							:key="i"
+							@click="openHotItem(it)"
+						>
+							<text class="no" :class="noClass(i)">{{ it.no }}</text>
+							<view class="rank-main">
+								<text class="rank-title">{{ it.title }}</text>
+								<view class="rank-meta">
+									<text class="hot" v-if="it.hot">{{ it.hot }}</text>
+									<text class="go">{{ it.url ? '看原文 ›' : '搜一搜 ›' }}</text>
+								</view>
+							</view>
+						</view>
+					</view>
+					<view class="rank-foot">共 {{ hotData.items.length }} 条 · 榜单由{{ displaySource }}实时热度生成</view>
+				</block>
+				<view class="section-text" v-else v-html="sanitizedContent"></view>
 			</view>
 
 			<!-- 标签 -->
@@ -67,28 +79,23 @@
 				</view>
 			</view>
 
-			<!-- 作者卡片 -->
-			<view class="author-section">
-				<view class="section-divider">
-					<text class="divider-text">关于作者</text>
+			<!-- 同源更多 -->
+			<view class="related-section" v-if="relatedList.length">
+				<view class="sec-head">
+					<text class="sec-title">同源更多</text>
+					<text class="sec-side">来自 {{ displaySource }}</text>
 				</view>
-				<view class="author-card-large">
-					<image class="author-avatar-lg" :src="avatarUrl" mode="aspectFill" @click="chatWith(article.user_id, article.author)"></image>
-					<view class="author-info-lg">
-						<view class="author-name-row">
-							<text class="author-name-lg">{{ article.author || '未知作者' }}</text>
-							<text v-if="isBadgeRole(article.author_role)" class="role-badge" :style="badgeStyle(article.author_role)">{{ badgeLabel(article.author_role) }}</text>
-							<text class="role-badge level" v-if="article.author_level > 0">Lv.{{ article.author_level }}</text>
-						</view>
-						<text class="author-bio">文章作者 · 分享知识与见解</text>
-					</view>
+				<view class="related-item" v-for="r in relatedList" :key="r.id" @click="openRelated(r)">
+					<text class="related-title">{{ r.title }}</text>
+					<text class="related-date">{{ r.date || (r.created_at || '').substring(0, 10) }}</text>
 				</view>
 			</view>
 
 			<!-- 评论区 -->
 			<view class="comment-section">
-				<view class="section-divider">
-					<text class="divider-text">全部评论 ({{ commentTotal }})</text>
+				<view class="sec-head">
+					<text class="sec-title">评论</text>
+					<text class="sec-side">{{ commentTotal }} 条</text>
 					<text class="comment-refresh" @click="loadComments(true)">刷新</text>
 				</view>
 
@@ -147,15 +154,20 @@
 
 			<!-- 底部 -->
 			<view class="article-footer">
-				<view class="footer-divider"></view>
-				<text class="footer-text">— End —</text>
-				<text class="footer-sub">感谢阅读</text>
+				<text class="footer-text">— 已经到底了 —</text>
 				<text class="footer-report" @click="reportArticleFn">举报文章</text>
 			</view>
 		</scroll-view>
 
+		<!-- 直接打开/内容缺失兜底 -->
+		<view class="article-missing" v-if="articleMissing">
+			<text class="missing-text">{{ missingType === 'fail' ? '加载失败，请检查网络' : '内容不存在或已下线' }}</text>
+			<view class="missing-btn" v-if="missingType === 'fail'" @click="reloadArticle">重新加载</view>
+			<view class="missing-btn ghost" @click="goBack">返回</view>
+		</view>
+
 		<!-- 底部评论输入栏 -->
-		<view class="comment-bar">
+		<view class="comment-bar" v-if="!articleMissing">
 			<view class="comment-bar-inner">
 				<view class="comment-input-wrap">
 					<input
@@ -215,6 +227,11 @@ export default {
 				created_at: '',
 			},
 			// ===== 评论区状态 =====
+			scrollTop: 0,
+			articleMissing: false,
+			missingType: 'gone',
+			relatedList: [],
+			relatedLoading: false,
 			commentList: [],
 			commentTotal: 0,
 			commentPage: 1,
@@ -231,8 +248,38 @@ export default {
 		};
 	},
 	computed: {
+		displaySource() {
+			return this.article.category || this.article.source_name || '';
+		},
 		sanitizedContent() {
+			const hot = this.hotData;
+			if (hot && hot.html) return this.sanitizeHtml(this.enhanceContent(hot.html));
 			return this.enhanceContent(this.sanitizeHtml(this.mdToHtml(this.article.content)));
+		},
+		hotData() {
+			return this.parseHotList(this.article.content);
+		},
+		articleLead() {
+			return (this.hotData && this.hotData.lead) || '';
+		},
+		isWeibo() {
+			return (this.displaySource || '').indexOf('微博') >= 0;
+		},
+		srcColor() {
+			const c = this.displaySource || '';
+			if (c.indexOf('微博') >= 0) return '#E8552D';
+			if (c.indexOf('头条') >= 0) return '#D93B3B';
+			if (c.indexOf('知乎') >= 0) return '#1B66F0';
+			if (c.indexOf('小红书') >= 0) return '#FF2E4D';
+			if (/hacker|黑客/i.test(c)) return '#FF6600';
+			if (c.indexOf('AI') >= 0) return '#6B4EFF';
+			if (c.indexOf('运营') >= 0) return '#128A4A';
+			if (c.indexOf('公告') >= 0) return '#1B44A6';
+			return '#9AA1AB';
+		},
+		headerTags() {
+			const t = this.article.tags;
+			return Array.isArray(t) ? t.slice(0, 2) : [];
 		},
 		avatarUrl() {
 			return this.article.author_avatar
@@ -253,34 +300,91 @@ export default {
 			return Math.max(1, total);
 		},
 	},
-	onLoad() {
+	onLoad(options) {
 		this._stayStart = Date.now();
 		loadRoles();
+		this._pendingId = options && options.id ? options.id : 0;
+		this._routeArticleId = this._pendingId;
 		try {
 			const ec = this.getOpenerEventChannel();
 			if (ec) {
 				ec.on('setArticle', (data) => {
-					this.article = {
-						...this.article,
-						...data,
-						tags: typeof data.tags === 'string'
-							? data.tags.split(',').map(t => t.trim()).filter(Boolean)
-							: (Array.isArray(data.tags) ? data.tags : []),
-					};
-					this.$nextTick(this.bindLinks);
-					// 文章就绪后加载评论
-					if (data && data.id) {
-						this.reportBehavior('page_view', 0, data.id);
-						this.checkLogin();
-						this.loadComments(true);
-					}
-					});
+					this.applyArticle(data);
+				});
 			}
 		} catch (e) { /* silent */ }
-		},
+		// 直接打开链接（没有列表状态）时按 id 拉取；拉不到给兜底提示
+		if (this._pendingId) {
+			setTimeout(() => {
+				if (!this.article.id && !this.article.title) this.loadArticleById();
+			}, 500);
+		}
+	},
 		onUnload() { this.reportStay(); },
 		onHide() { this.reportStay(); },
 		methods: {
+			applyArticle(data) {
+				if (!data) return;
+				this.article = {
+					...this.article,
+					...data,
+					tags: typeof data.tags === 'string'
+						? data.tags.split(',').map(t => t.trim()).filter(Boolean)
+						: (Array.isArray(data.tags) ? data.tags : []),
+				};
+				this._pendingId = 0;
+				this.articleMissing = false;
+				this.$nextTick(this.bindLinks);
+				if (data.id) {
+					this.reportBehavior('page_view', 0, data.id);
+					this.checkLogin();
+					this.loadComments(true);
+					this.loadRelated();
+				}
+			},
+			loadArticleById() {
+				const id = this._pendingId;
+				if (!id) { this.missingType = 'gone'; this.articleMissing = true; return; }
+				const cats = ['微博', '头条', '知乎'];
+				let idx = 0;
+				let loaded = false;
+				let netFail = 0;
+				const tryNext = () => {
+					if (loaded) return;
+					if (idx >= cats.length) {
+						this.missingType = netFail >= cats.length ? 'fail' : 'gone';
+						this.articleMissing = true;
+						return;
+					}
+					const cat = cats[idx++];
+					uni.request({
+						url: apiConfig.baseUrl + 'get_articles.php',
+						method: 'GET',
+						data: { category: cat, limit: 50 },
+						success: (res) => {
+							try {
+								const r = typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
+								const arr = (r && r.data && r.data.articles) || [];
+								const hit = arr.find(a => String(a.id) === String(id));
+								if (hit) { loaded = true; this.applyArticle(hit); }
+								else tryNext();
+							} catch (e) { tryNext(); }
+						},
+						fail: () => { netFail++; tryNext(); }
+					});
+				};
+				tryNext();
+			},
+			reloadArticle() {
+				this.articleMissing = false;
+				this._pendingId = this._routeArticleId || this._pendingId;
+				this.loadArticleById();
+			},
+			goBack() {
+				const pages = getCurrentPages();
+				if (pages && pages.length > 1) uni.navigateBack({ delta: 1 });
+				else uni.switchTab({ url: '/pages/tabbar/tabbar-1/tabbar-1' });
+			},
 			reportBehavior(type, duration, contentId) {
 				const token = uni.getStorageSync('token');
 				if (!token) return;
@@ -378,14 +482,88 @@ export default {
 					if (href.startsWith('/')) {
 						uni.navigateTo({ url: href });
 					} else {
-						uni.setClipboardData({
-							data: href,
-							success: () => uni.showToast({ title: '链接已复制' }),
-						});
+						// H5 新窗口打开，App 用系统浏览器打开
+						// #ifdef H5
+						window.open(href, '_blank');
+						// #endif
+						// #ifdef APP-PLUS
+						try {
+							plus.runtime.openURL(href);
+						} catch (e) {
+							uni.setClipboardData({ data: href, success: () => uni.showToast({ title: '链接已复制' }) });
+						}
+						// #endif
 					}
 				});
 			});
 			// #endif
+		},
+		// 热度格式化：1050000 → 105万；139300000 → 1.4亿；1216 points 原样；67万 原样
+		fmtHot(raw) {
+			let s = String(raw == null ? '' : raw).trim().replace(/^热度\s*/, '');
+			if (!s) return '';
+			if (/points/i.test(s)) return s;
+			const num = parseFloat(s.replace(/,/g, ''));
+			if (isNaN(num)) return s;
+			const hasWan = s.indexOf('万') >= 0;
+			const hasYi = s.indexOf('亿') >= 0;
+			if (hasYi) return num + '亿';
+			if (hasWan) return num + '万';
+			if (num >= 1e8) return (num / 1e8).toFixed(1).replace(/\.0$/, '') + '亿';
+			if (num >= 1e4) return Math.round(num / 1e4) + '万';
+			return String(num);
+		},
+		// 热榜条目解析 → { lead, items, html }（细线排行榜）
+		parseHotList(md) {
+			const empty = { lead: '', items: [], html: '' };
+			if (!md) return empty;
+			const raw = String(md).replace(/\\n/g, '\n');
+			const lines = raw.split(/\r?\n/);
+			const items = [];
+			const leadLines = [];
+			let cur = null;
+			const entryRe = /^\s*(?:\*\*)?\s*(\d{1,3})\s*[.、)]\s*(.+?)\s*(?:\*\*)?\s*$/;
+			for (let i = 0; i < lines.length; i++) {
+				const t = lines[i].trim();
+				const m = t ? t.match(entryRe) : null;
+				if (m) {
+					if (cur) items.push(cur);
+					cur = { no: m[1], title: m[2].replace(/\*\*/g, '').trim(), hot: '', url: '' };
+					continue;
+				}
+				if (!cur) {
+					if (t) leadLines.push(t.replace(/\*\*/g, '').replace(/^#+\s*/, ''));
+					continue;
+				}
+				if (!t) continue;
+				const lm = t.match(/\[([^\]]*)\]\(([^)]+)\)/);
+				if (lm) {
+					if (!cur.url) cur.url = lm[2].trim();
+					if (!cur.hot && lm[1] && lm[1].indexOf('看原文') < 0) cur.hot = lm[1];
+					continue;
+				}
+				const plain = t.replace(/\*\*/g, '').trim();
+				if (/^https?:\/\//.test(plain)) { if (!cur.url) cur.url = plain; continue; }
+				// 只认真实的「（热度 xxx）」行，其它灌水句丢弃
+				const hm = plain.match(/^[（(]\s*热度\s*([^）)]+)[）)]$/);
+				if (hm && !cur.hot) {
+					const f = this.fmtHot(hm[1]);
+					cur.hot = f ? ('热度 ' + f) : '';
+				}
+			}
+			if (cur) items.push(cur);
+			if (items.length < 3) return empty;
+			const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+			const rows = items.map((it, i) => {
+				const noCls = i === 0 ? 'top1' : i === 1 ? 'top2' : i === 2 ? 'top3' : 'top';
+				const hot = it.hot ? `<span class="hot">${esc(it.hot)}</span>` : '';
+				const go = it.url ? `<a class="go" href="${esc(it.url)}">看原文 ›</a>` : '';
+				return `<li class="rank-row${i === 0 ? ' first' : ''}"><span class="no ${noCls}">${esc(it.no)}</span><div class="rank-main"><div class="rank-title">${esc(it.title)}</div><div class="rank-meta">${hot}${go}</div></div></li>`;
+			}).join('');
+			const src = esc(this.article.category || '来源');
+			const foot = `<div class="rank-foot">共 ${items.length} 条 · 榜单由${src}实时热度生成</div>`;
+			const lead = leadLines.join(' ').trim();
+			return { lead, items, html: `<ul class="rank-list">${rows}</ul>${foot}` };
 		},
 		// Markdown → HTML（轻量转换：标题/链接/图片/加粗/斜体/行内代码/列表/引用）
 		mdToHtml(md) {
@@ -454,19 +632,23 @@ export default {
 				.replace(/data:\s*text\/html/gi, '');
 		},
 		enhanceContent(html) {
-			if (!html) return '';
-			let enhanced = html
-				.replace(/<img /gi, '<img class="content-image" ')
-				.replace(/<blockquote>/gi, '<blockquote class="content-blockquote">')
-				.replace(/<code>/gi, '<code class="content-code">')
-				.replace(/<pre>/gi, '<pre class="content-pre">')
-				.replace(/<h1>/gi, '<h1 class="content-h1">')
-				.replace(/<h2>/gi, '<h2 class="content-h2">')
-				.replace(/<h3>/gi, '<h3 class="content-h3">')
-				.replace(/<h4>/gi, '<h4 class="content-h4">')
-				.replace(/<p>/gi, '<p class="content-p">')
-				.replace(/<ul>/gi, '<ul class="content-ul">')
-				.replace(/<ol>/gi, '<ol class="content-ol">');
+		if (!html) return '';
+		// 去掉空 src 图片（避免 1px 占位）
+		html = html.replace(/<img[^>]*\bsrc\s*=\s*["']\s*["'][^>]*>/gi, '');
+		let enhanced = html
+			.replace(/<img /gi, '<img class="content-image" loading="lazy" ')
+			.replace(/<blockquote>/gi, '<blockquote class="content-blockquote">')
+			.replace(/<code>/gi, '<code class="content-code">')
+			.replace(/<pre>/gi, '<pre class="content-pre">')
+			.replace(/<h1>/gi, '<h1 class="content-h1">')
+			.replace(/<h2>/gi, '<h2 class="content-h2">')
+			.replace(/<h3>/gi, '<h3 class="content-h3">')
+			.replace(/<h4>/gi, '<h4 class="content-h4">')
+			.replace(/<p>/gi, '<p class="content-p">')
+			.replace(/<ul>/gi, '<ul class="content-ul">')
+			.replace(/<ol>/gi, '<ol class="content-ol">');
+			// 表格外包横向滚动容器，避免撑破屏
+			enhanced = enhanced.replace(/<table[\s\S]*?<\/table>/gi, (m) => '<div class="table-wrap">' + m + '</div>');
 			if (!/<[a-z][\s\S]*>/i.test(enhanced)) {
 				enhanced = enhanced
 					.split(/\n{2,}/)
@@ -478,6 +660,59 @@ export default {
 		},
 		onTagClick(tag) {
 			uni.showToast({ title: `#${tag}`, icon: 'none' });
+		},
+		noClass(i) {
+			return i === 0 ? 'top1' : i === 1 ? 'top2' : i === 2 ? 'top3' : 'top';
+		},
+		openHotItem(it) {
+			if (!it || !this.article.id) return;
+			// 点热榜条目 → 站内热榜条目详情页（hot_item.php）
+			const q = 'article_id=' + this.article.id + '&no=' + encodeURIComponent(it.no) +
+				'&hot=' + encodeURIComponent(it.hot || '') +
+				'&source=' + encodeURIComponent(this.displaySource || '');
+			uni.navigateTo({ url: '/pages/content/hot-item?' + q });
+		},
+		loadRelated() {
+			const cat = this.article.category || '';
+			if (!cat) { this.relatedList = []; return; }
+			if (this.relatedLoading) return;
+			this.relatedLoading = true;
+			uni.request({
+				url: apiConfig.baseUrl + 'get_articles.php',
+				method: 'GET',
+				data: { category: cat, limit: 6 },
+				success: (res) => {
+					try {
+						const result = typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
+						if (result && result.code === 200 && result.data && Array.isArray(result.data.articles)) {
+							this.relatedList = result.data.articles
+								.filter(a => String(a.id) !== String(this.article.id))
+								.slice(0, 5);
+						} else {
+							this.relatedList = [];
+						}
+					} catch (e) { this.relatedList = []; }
+				},
+				fail: () => { this.relatedList = []; },
+				complete: () => { this.relatedLoading = false; }
+			});
+		},
+		openRelated(r) {
+			this.article = {
+				...this.article,
+				...r,
+				tags: typeof r.tags === 'string'
+					? r.tags.split(',').map(t => t.trim()).filter(Boolean)
+					: (Array.isArray(r.tags) ? r.tags : []),
+			};
+			this.reportBehavior('page_view', 0, r.id);
+			this.commentList = [];
+			this.commentTotal = 0;
+			this.commentPage = 1;
+			this.loadComments(true);
+			this.loadRelated();
+			this.$nextTick(this.bindLinks);
+			this.$nextTick(() => { this.scrollTop = 0; });
 		},
 			// ===== 评论区方法 =====
 			getCommentAvatar(avatar) {
@@ -706,7 +941,7 @@ export default {
 .page {
 	width: 100%;
 	height: 100vh;
-	background: #f5f6fa;
+	background: #ffffff;
 	display: flex;
 	flex-direction: column;
 	overflow: hidden;
@@ -715,13 +950,36 @@ export default {
 	flex: 1;
 	min-height: 0;
 }
+.article-missing {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 32upx;
+}
+.missing-text {
+	font-size: 28upx;
+	color: #909398;
+}
+.missing-btn {
+	padding: 14upx 56upx;
+	border-radius: 999upx;
+	background: #1b44a6;
+	color: #ffffff;
+	font-size: 28upx;
+}
 .hero-section {
 	position: relative;
 	width: 100%;
-	height: 420upx;
+	height: 0;
+	padding-top: 56.25%;
 	overflow: hidden;
 }
 .hero-image {
+	position: absolute;
+	left: 0;
+	top: 0;
 	width: 100%;
 	height: 100%;
 }
@@ -749,9 +1007,58 @@ export default {
 	font-weight: 500;
 }
 .article-header {
-	padding: 36upx 32upx 24upx;
+	padding: 36upx 32upx 28upx;
 	background: #ffffff;
-	margin: 0 0 16upx;
+	margin: 0;
+}
+.article-header { border-top: 0; }
+.meta-line {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 16upx;
+}
+.src-pill {
+	display: flex;
+	align-items: center;
+	gap: 8upx;
+	height: 44upx;
+	padding: 0 16upx;
+	border-radius: 12upx;
+	background: #F4F5F7;
+}
+.src-dot {
+	width: 12upx;
+	height: 12upx;
+	border-radius: 50%;
+	flex-shrink: 0;
+}
+.src-name {
+	font-size: 24upx;
+	font-weight: 500;
+	color: #2B3038;
+}
+.meta-date {
+	font-size: 24upx;
+	color: #9AA1AB;
+	font-variant-numeric: tabular-nums;
+}
+.meta-chip {
+	font-size: 24upx;
+	color: #7A828D;
+	background: #F4F5F7;
+	height: 44upx;
+	line-height: 44upx;
+	padding: 0 16upx;
+	border-radius: 12upx;
+}
+.article-lead {
+	display: block;
+	margin-top: 16upx;
+	font-size: 30upx;
+	line-height: 1.65;
+	color: #5B6470;
+	font-weight: 500;
 }
 .header-accent {
 	margin-bottom: 20upx;
@@ -762,14 +1069,128 @@ export default {
 	background: linear-gradient(90deg, #1b44a6, #3071f6);
 	border-radius: 3upx;
 }
-.article-title {
-	font-size: 40upx;
+.rank-list {
+	list-style: none;
+	padding: 0;
+	margin: 0;
+}
+.rank-row {
+	display: flex;
+	align-items: flex-start;
+	gap: 24upx;
+	padding: 28upx 24upx;
+	margin: 0 -24upx;
+	border-top: 1upx solid #F0F2F5;
+	transition: background-color 0.15s;
+}
+.rank-hover {
+	background: #F5F6F8;
+	border-radius: 20upx;
+}
+.rank-row.first {
+	border-top: 0;
+	padding-top: 20upx;
+}
+.rank-row .no {
+	width: 44upx;
+	text-align: right;
+	font-size: 34upx;
 	font-weight: 700;
-	color: #1a1a2e;
-	line-height: 1.35;
+	color: #B8BEC7;
+	flex-shrink: 0;
+	font-variant-numeric: tabular-nums;
+	line-height: 1.48;
+}
+.rank-row .no.top1 { color: #E5484D; }
+.rank-row .no.top2 { color: #F76808; }
+.rank-row .no.top3 { color: #F5A524; }
+.rank-row .rank-main {
+	flex: 1;
+	min-width: 0;
+}
+.rank-row .rank-title {
+	font-size: 32upx;
+	font-weight: 600;
+	color: #1A1D21;
+	line-height: 1.48;
+	word-break: break-word;
+}
+.rank-row .rank-meta {
+	margin-top: 10upx;
+	display: flex;
+	align-items: center;
+	min-height: 36upx;
+}
+.rank-row .rank-meta .hot {
+	font-size: 24upx;
+	color: #9AA1AB;
+	font-variant-numeric: tabular-nums;
+}
+.rank-row .rank-meta .go {
+	margin-left: auto;
+	font-size: 24upx;
+	font-weight: 500;
+	color: #1B44A6;
+	text-decoration: none;
+}
+.rank-foot {
+	text-align: center;
+	font-size: 24upx;
+	color: #B4BAC4;
+	padding: 32upx 32upx 12upx;
+}
+.related-section {
+	background: #ffffff;
+	padding: 32upx;
+	margin: 0;
+	border-top: 16upx solid #F5F6F8;
+}
+.sec-head {
+	display: flex;
+	align-items: center;
+	margin-bottom: 8upx;
+}
+.sec-title {
+	font-size: 32upx;
+	font-weight: 700;
+	color: #14161A;
+	margin-right: 16upx;
+}
+.sec-side {
+	font-size: 24upx;
+	color: #9AA1AB;
+}
+.related-item {
+	padding: 24upx 0;
+	border-bottom: 1upx solid #F0F2F5;
+	display: flex;
+	flex-direction: column;
+}
+.related-item:last-child { border-bottom: none; }
+.related-title {
+	font-size: 30upx;
+	color: #1F2328;
+	line-height: 1.5;
+	font-weight: 500;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+}
+.related-date {
+	font-size: 24upx;
+	color: #A3A9B2;
+	margin-top: 6upx;
+}
+.article-title {
+	font-size: 44upx;
+	font-weight: 700;
+	color: #14161A;
+	line-height: 1.38;
 	display: block;
-	margin-bottom: 24upx;
-	letter-spacing: 0.5upx;
+	margin-top: 20upx;
+	letter-spacing: -0.4upx;
 }
 .author-card {
 	display: flex;
@@ -828,21 +1249,21 @@ export default {
 }
 .article-body {
 	background: #ffffff;
-	padding: 32upx 32upx;
-	margin: 0 0 16upx;
+	padding: 0 32upx 32upx;
+	margin: 0;
 }
 .section-text {
-	font-size: 30upx;
-	color: #374151;
-	line-height: 1.9;
+	font-size: 32upx;
+	color: #2B3038;
+	line-height: 1.85;
 	word-break: break-word;
 }
-.section-text >>> .content-p {
-	margin-bottom: 28upx;
-	font-size: 30upx;
-	line-height: 1.9;
+.section-text :deep(.content-p) {
+	margin-bottom: 24upx;
+	font-size: 32upx;
+	line-height: 1.85;
 }
-.section-text >>> .content-h1 {
+.section-text :deep(.content-h1) {
 	font-size: 40upx;
 	font-weight: 700;
 	color: #1a1a2e;
@@ -850,43 +1271,63 @@ export default {
 	padding-bottom: 16upx;
 	border-bottom: 2upx solid #eef1f5;
 }
-.section-text >>> .content-h2 {
-	font-size: 34upx;
+.section-text :deep(.content-h2) {
+	font-size: 36upx;
 	font-weight: 700;
-	color: #1a1a2e;
+	color: #14161A;
 	margin: 40upx 0 16upx;
-	padding-left: 16upx;
-	border-left: 4upx solid #1b44a6;
 }
-.section-text >>> .content-h3 {
+.section-text :deep(.content-h3) {
 	font-size: 30upx;
 	font-weight: 600;
 	color: #2d3748;
 	margin: 32upx 0 12upx;
 }
-.section-text >>> .content-h4 {
+.section-text :deep(.content-h4) {
 	font-size: 28upx;
 	font-weight: 600;
 	color: #2d3748;
 	margin: 24upx 0 10upx;
 }
-.section-text >>> .content-image {
+.section-text :deep(.content-image) {
 	width: 100%;
-	border-radius: 12upx;
-	margin: 24upx 0;
-	box-shadow: 0 4upx 20upx rgba(0,0,0,0.08);
+	height: auto;
+	border-radius: 16upx;
+	margin: 12upx 0 24upx;
 }
-.section-text >>> .content-blockquote {
+.section-text :deep(.table-wrap) {
+	width: 100%;
+	overflow-x: auto;
+	border-radius: 16upx;
+	margin: 20upx 0;
+}
+.section-text :deep(table) {
+	border-collapse: collapse;
+	width: 100%;
+	font-size: 24upx;
+}
+.section-text :deep(th) {
+	background: #F7F8FA;
+	font-weight: 600;
+	color: #2B3038;
+}
+.section-text :deep(th),
+.section-text :deep(td) {
+	padding: 14upx 20upx;
+	border: 1upx solid #EEF0F3;
+	min-width: 192upx;
+	text-align: left;
+}
+.section-text :deep(.content-blockquote) {
 	margin: 28upx 0;
 	padding: 24upx 28upx;
-	background: #f8f9fb;
-	border-left: 4upx solid #1b44a6;
-	border-radius: 4upx 12upx 12upx 4upx;
-	color: #4a5568;
-	font-style: italic;
+	background: #F7F8FA;
+	border-left: 6upx solid #1B44A6;
+	color: #4A5568;
 	font-size: 28upx;
+	line-height: 1.75;
 }
-.section-text >>> .content-code {
+.section-text :deep(.content-code) {
 	background: #f1f5f9;
 	padding: 4upx 12upx;
 	border-radius: 6upx;
@@ -894,26 +1335,26 @@ export default {
 	color: #e11d48;
 	font-family: 'Courier New', monospace;
 }
-.section-text >>> .content-pre {
+.section-text :deep(.content-pre) {
 	background: #1e293b;
 	padding: 28upx;
 	border-radius: 12upx;
 	overflow-x: auto;
 	margin: 24upx 0;
 }
-.section-text >>> .content-pre .content-code {
+.section-text :deep(.content-pre .content-code) {
 	background: transparent;
 	color: #e2e8f0;
 	padding: 0;
 	font-size: 24upx;
 }
-.section-text >>> a {
-	color: #3071f6;
+.section-text :deep(a) {
+	color: #1B44A6;
 	text-decoration: underline;
 	text-underline-offset: 4upx;
 }
-.section-text >>> .content-ul,
-.section-text >>> .content-ol {
+.section-text :deep(.content-ul),
+.section-text :deep(.content-ol) {
 	padding-left: 40upx;
 	margin: 20upx 0;
 	font-size: 28upx;
@@ -922,8 +1363,9 @@ export default {
 }
 .tag-section {
 	background: #ffffff;
-	padding: 24upx 32upx 32upx;
-	margin: 0 0 16upx;
+	padding: 16upx 32upx 24upx;
+	margin: 0;
+	border-top: 16upx solid #F5F6F8;
 }
 .section-divider {
 	display: flex;
@@ -1004,12 +1446,13 @@ export default {
 	color: #909398;
 }
 .article-footer {
-	padding: 48upx 32upx 60upx;
+	padding: 40upx 32upx 56upx;
 	background: #ffffff;
+	border-top: 16upx solid #F5F6F8;
 	display: flex;
 	flex-direction: column;
 	align-items: center;
-	gap: 8upx;
+	gap: 12upx;
 }
 .footer-divider {
 	width: 60upx;
@@ -1019,26 +1462,25 @@ export default {
 	margin-bottom: 16upx;
 }
 .footer-text {
-	font-size: 26upx;
-	color: #d1d5db;
-	letter-spacing: 8upx;
+	font-size: 24upx;
+	color: #B4BAC4;
 }
 .footer-sub {
 	font-size: 22upx;
 	color: #e5e7eb;
 }
 .footer-report {
-	margin-top: 16upx;
+	margin-top: 4upx;
 	font-size: 22upx;
-	color: #9ca3af;
-	padding: 8upx 16upx;
+	color: #B4BAC4;
 	text-decoration: underline;
 }
 /* ===== 评论区样式 ===== */
 .comment-section {
 	background: #ffffff;
-	padding: 24upx 32upx 32upx;
-	margin: 0 0 16upx;
+	padding: 32upx;
+	margin: 0;
+	border-top: 16upx solid #F5F6F8;
 }
 .comment-refresh {
 	font-size: 22upx;
@@ -1052,8 +1494,8 @@ export default {
 .comment-item {
 	display: flex;
 	gap: 20upx;
-	padding: 20upx 0;
-	border-bottom: 1upx solid #f2f4f8;
+	padding: 28upx 0;
+	border-bottom: 1upx solid #F0F2F5;
 }
 .comment-item:last-child {
 	border-bottom: none;
@@ -1067,8 +1509,8 @@ export default {
 	margin-bottom: 8upx;
 }
 .comment-avatar {
-	width: 64upx;
-	height: 64upx;
+	width: 68upx;
+	height: 68upx;
 	border-radius: 50%;
 	background: #eef1f5;
 	flex-shrink: 0;
@@ -1093,7 +1535,7 @@ export default {
 .comment-nick {
 	font-size: 26upx;
 	font-weight: 600;
-	color: #2d3748;
+	color: #2B3038;
 }
 .comment-pin {
 	font-size: 18upx;
@@ -1111,8 +1553,8 @@ export default {
 	flex-shrink: 0;
 }
 .comment-time {
-	font-size: 20upx;
-	color: #b0b3ba;
+	font-size: 22upx;
+	color: #B0B6BF;
 }
 .comment-pin-btn {
 	font-size: 22upx;
@@ -1135,14 +1577,15 @@ export default {
 	padding: 4upx 8upx;
 }
 .comment-content {
-	margin-top: 10upx;
+	margin-top: 8upx;
 	font-size: 28upx;
-	color: #374151;
-	line-height: 1.6;
+	color: #2B3038;
+	line-height: 1.65;
 	word-break: break-word;
 }
 .comment-at {
-	color: #3071f6;
+	color: #1B44A6;
+	font-weight: 500;
 }
 .comment-more {
 	padding: 20upx 0 4upx;
@@ -1156,7 +1599,7 @@ export default {
 	color: #c0c3c9 !important;
 }
 .comment-empty {
-	padding: 48upx 0 32upx;
+	padding: 56upx 0;
 	text-align: center;
 }
 .comment-empty text {
@@ -1166,8 +1609,8 @@ export default {
 /* ===== 底部输入栏 ===== */
 .comment-bar {
 	background: #ffffff;
-	border-top: 1upx solid #eef1f5;
-	padding: 14upx 24upx calc(14upx + env(safe-area-inset-bottom));
+	border-top: 1upx solid #EEF0F3;
+	padding: 16upx 24upx calc(16upx + env(safe-area-inset-bottom));
 }
 .comment-bar-inner {
 	display: flex;
@@ -1178,19 +1621,19 @@ export default {
 	flex: 1;
 	display: flex;
 	align-items: center;
-	background: #f2f4f8;
+	background: #F4F5F7;
 	border-radius: 999upx;
-	padding: 0 24upx;
-	height: 68upx;
+	padding: 0 28upx;
+	height: 76upx;
 }
 .comment-input {
 	flex: 1;
-	font-size: 26upx;
-	height: 68upx;
-	color: #1a1a2e;
+	font-size: 28upx;
+	height: 76upx;
+	color: #14161A;
 }
 .comment-input-ph {
-	color: #b0b3ba;
+	color: #A3A9B2;
 }
 .comment-cancel {
 	font-size: 22upx;
@@ -1199,21 +1642,21 @@ export default {
 	flex-shrink: 0;
 }
 .comment-send {
-	height: 68upx;
-	padding: 0 32upx;
+	height: 76upx;
+	padding: 0 36upx;
 	border-radius: 999upx;
-	background: #e4e9f2;
+	background: #E4E9F2;
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	flex-shrink: 0;
 }
 .comment-send text {
-	font-size: 26upx;
-	color: #9aa3b2;
+	font-size: 28upx;
+	color: #9AA3B2;
 }
 .comment-send-active {
-	background: linear-gradient(90deg, #1b44a6, #3071f6);
+	background: #1B44A6;
 }
 .comment-send-active text {
 	color: #ffffff;

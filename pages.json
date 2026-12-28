@@ -112,6 +112,12 @@
 			}
 		},
 		{
+			"path": "pages/content/hot-item",
+			"style": {
+				"navigationStyle": "custom"
+			}
+		},
+		{
 			"path": "pages/content/video-player",
 			"style": {
 				"navigationStyle": "custom"
