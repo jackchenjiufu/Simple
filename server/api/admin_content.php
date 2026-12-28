@@ -296,6 +296,9 @@ switch ($method) {
             $stmt = $db->prepare($query);
             foreach ($p as $k => $v) { $stmt->bindValue($k, $v); }
             if ($stmt->execute()) {
+                // 标签/分类/推荐状态变更后清空推荐结果缓存（与 admin_recommend 写操作保持一致）
+                require_once __DIR__ . '/../config/Cache.php';
+                Cache::forget('recommend:images:*');
                 http_response_code(200);
                 echo json_encode(array("message" => "更新成功", "code" => 200));
             } else {
