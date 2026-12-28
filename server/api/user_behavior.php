@@ -2,7 +2,7 @@
 /**
  * user_behavior.php - 用户行为上报（推荐系统闭环）
  *
- * POST { type: content_click|page_view|page_stay, content_id?: int, duration?: int }
+ * POST { type: content_click|page_view|page_stay|rec_view, content_id?: int, duration?: int }
  * - 记录到 user_behaviors 表（user_id 来自 Session 或 Token）
  * - 幂等写入，失败静默不影响业务
  */
@@ -52,7 +52,7 @@ try {
         type VARCHAR(30) NOT NULL,
         content_id INT DEFAULT 0,
         duration INT DEFAULT 0,
-        timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        timestamp BIGINT NOT NULL DEFAULT 0,
         KEY idx_user (user_id, type),
         KEY idx_content (content_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
