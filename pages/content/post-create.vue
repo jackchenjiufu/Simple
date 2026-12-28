@@ -57,7 +57,7 @@ export default {
 			return (this.tagsText || '').split(/[,，\s]+/).map(t => t.trim()).filter(Boolean).slice(0, 3);
 		},
 		canSubmit() {
-			return this.content.trim().length >= 1 && this.images.length >= 1 && this.images.length <= 9;
+			return this.content.trim().length >= 1 && this.images.length <= 9;
 		}
 	},
 	onLoad() {
@@ -133,8 +133,8 @@ export default {
 				this.error = '标题最多 40 字';
 				return;
 			}
-			if (this.images.length < 1 || this.images.length > 9) {
-				this.error = '图片需 1-9 张';
+			if (this.images.length > 9) {
+				this.error = '图片最多 9 张';
 				return;
 			}
 			if (!uni.getStorageSync('token')) {
