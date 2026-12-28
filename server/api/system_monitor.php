@@ -24,6 +24,8 @@ checkAdminAuth();
 
 // 引入数据库连接类
 include_once __DIR__ . '/../config/Database.php';
+// 引入缓存类（Redis 不可用时自动静默降级）
+require_once __DIR__ . '/../config/Cache.php';
 
 // 创建数据库实例
 $database = new Database();
@@ -216,35 +218,39 @@ switch ($method) {
         $type = isset($_GET['type']) ? $_GET['type'] : 'overview';
         
         if ($type === 'overview') {
-            // 获取系统概览
-            $serverStatus = getServerStatus();
-            $databaseStatus = getDatabaseStatus($db);
-            $apiResponseTimes = getApiResponseTime($db);
-            
-            $result = array(
-                'server_status' => $serverStatus,
-                'database_status' => $databaseStatus,
-                'api_response_times' => $apiResponseTimes
-            );
-            
+            // 获取系统概览（结果缓存 30 秒，Redis 不可用时自动降级直查）
+            $result = Cache::remember('system_monitor:overview', 30, function () use ($db) {
+                return array(
+                    'server_status' => getServerStatus(),
+                    'database_status' => getDatabaseStatus($db),
+                    'api_response_times' => getApiResponseTime($db)
+                );
+            });
+
             http_response_code(200);
             echo json_encode(array("message" => "获取系统监控信息成功", "code" => 200, "data" => $result));
         } else if ($type === 'server') {
-            // 获取服务器状态
-            $serverStatus = getServerStatus();
-            
+            // 获取服务器状态（缓存 30 秒）
+            $serverStatus = Cache::remember('system_monitor:server', 30, function () {
+                return getServerStatus();
+            });
+
             http_response_code(200);
             echo json_encode(array("message" => "获取服务器状态成功", "code" => 200, "data" => $serverStatus));
         } else if ($type === 'database') {
-            // 获取数据库状态
-            $databaseStatus = getDatabaseStatus($db);
-            
+            // 获取数据库状态（缓存 30 秒）
+            $databaseStatus = Cache::remember('system_monitor:database', 30, function () use ($db) {
+                return getDatabaseStatus($db);
+            });
+
             http_response_code(200);
             echo json_encode(array("message" => "获取数据库状态成功", "code" => 200, "data" => $databaseStatus));
         } else if ($type === 'api') {
-            // 获取API响应时间
-            $apiResponseTimes = getApiResponseTime($db);
-            
+            // 获取API响应时间（缓存 30 秒）
+            $apiResponseTimes = Cache::remember('system_monitor:api', 30, function () use ($db) {
+                return getApiResponseTime($db);
+            });
+
             http_response_code(200);
             echo json_encode(array("message" => "获取API响应时间成功", "code" => 200, "data" => $apiResponseTimes));
         }

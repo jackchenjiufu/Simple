@@ -7,6 +7,8 @@ checkAdminAuth();
 
 // 引入数据库连接类
 include_once __DIR__ . '/../config/Database.php';
+// 引入缓存类（Redis 不可用时自动静默降级）
+require_once __DIR__ . '/../config/Cache.php';
 
 // 创建数据库实例
 $database = new Database();
@@ -23,8 +25,11 @@ switch ($method) {
         // 获取查询参数
         $type = isset($_GET['type']) ? $_GET['type'] : 'overview';
         
+        // 统计结果缓存 60 秒（Redis 不可用时 Cache 自动静默降级直查数据库）
+        $statsCacheKey = 'admin_stats:' . (is_string($type) ? preg_replace('/[^a-zA-Z0-9_]/', '', $type) : 'other');
+        $result = Cache::remember($statsCacheKey, 60, function () use ($db, $type) {
         $result = array();
-        
+
         if ($type === 'overview') {
                     // 获取用户总数
                     try {
@@ -304,6 +309,9 @@ switch ($method) {
                 $result[] = array('date' => $d, 'count' => isset($dl[$d]) ? $dl[$d] : 0);
             }
         }
+
+        return $result;
+        });
 
         // 返回200成功状态码
         http_response_code(200);
