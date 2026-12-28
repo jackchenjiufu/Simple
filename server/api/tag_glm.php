@@ -17,7 +17,8 @@
  *   filter: goo = 只打 Goo 迁移图（image_url 含 6060）；other = 只打未分类；空 = 全部
  */
 if (session_status() === PHP_SESSION_NONE) {
-    session_start();
+    require_once __DIR__ . '/../config/Session.php';
+    Session::start();
 }
 require_once __DIR__ . '/../config/Config.php';
 require_once __DIR__ . '/../config/Database.php';

@@ -6,7 +6,8 @@
  * 用法：GET /api/migrate_feedback.php（统一 admin 鉴权）
  */
 
-session_start();
+require_once __DIR__ . '/../config/Session.php';
+Session::start();
 header("Content-Type: application/json; charset=UTF-8");
 header("Access-Control-Allow-Origin: *");
 

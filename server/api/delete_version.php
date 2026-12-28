@@ -3,7 +3,8 @@
 // 设置响应内容类型为JSON
 header("Content-Type: application/json; charset=UTF-8");
 
-session_start();
+require_once __DIR__ . '/../config/Session.php';
+Session::start();
 require_once __DIR__ . '/admin_auth.php';
 checkAdminAuth("manage_versions");
 

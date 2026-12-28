@@ -4,7 +4,8 @@
 header("Content-Type: application/json; charset=UTF-8");
 
 // 管理员鉴权（版本管理属后台功能，不再匿名开放）
-session_start();
+require_once __DIR__ . '/../config/Session.php';
+Session::start();
 require_once __DIR__ . '/admin_auth.php';
 checkAdminAuth();
 

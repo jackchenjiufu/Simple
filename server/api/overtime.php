@@ -9,7 +9,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(204); exit; }
 require_once __DIR__ . '/../config/Database.php';
 
 // 会话认证
-if (session_status() === PHP_SESSION_NONE) session_start();
+if (session_status() === PHP_SESSION_NONE) {
+    require_once __DIR__ . '/../config/Session.php';
+    Session::start();
+}
 $sessionUserId = $_SESSION['user_id'] ?? null;
 if (!$sessionUserId) {
     http_response_code(401);

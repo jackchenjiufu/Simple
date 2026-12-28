@@ -4,6 +4,7 @@
  */
 require_once __DIR__ . '/cors_headers.php';
 require_once __DIR__ . '/../config/Database.php';
+require_once __DIR__ . '/../config/TokenAuth.php';
 
 // 设置CORS头
 header("Content-Type: application/json; charset=UTF-8");
@@ -36,7 +37,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 }
 
 // ═══ 鉴权：普通用户/管理员（session 或 token 双模式；上传不允许匿名）═══
-if (session_status() === PHP_SESSION_NONE) session_start();
+if (session_status() === PHP_SESSION_NONE) {
+    require_once __DIR__ . '/../config/Session.php';
+    Session::start();
+}
 $authUserId = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : 0;
 if (!$authUserId && isset($_SESSION['admin_id'])) $authUserId = (int)$_SESSION['admin_id'];
 if (!$authUserId) {
@@ -51,16 +55,12 @@ if (!$authUserId) {
         $authUserId = $uid > 0 ? $uid : 0;
     } elseif (is_string($tk) && strlen($tk) === 64 && ctype_xdigit($tk)) {
         $db = (new Database())->getConnection();
-        if ($uid > 0) {
-            $chk = $db->prepare("SELECT id FROM users WHERE id = ? AND auth_token = ?");
-            $chk->execute(array($uid, $tk));
-            if ($chk->fetch()) { $tokenValid = true; $authUserId = $uid; }
-        }
-        if (!$tokenValid) {
-            $chk = $db->prepare("SELECT id FROM users WHERE auth_token = ?");
-            $chk->execute(array($tk));
-            $row = $chk->fetch(PDO::FETCH_ASSOC);
-            if ($row) { $tokenValid = true; $authUserId = (int)$row['id']; }
+        // token → 用户走 TokenAuth（Redis 缓存优先，未命中/Redis 不可用查库）
+        // 与原有逻辑等价：token 有效即以 token 所属用户为准（uid 匹配时两者相同）
+        $tokenUser = TokenAuth::findUserByToken($db, $tk);
+        if ($tokenUser) {
+            $tokenValid = true;
+            $authUserId = (int)$tokenUser['id'];
         }
     }
     if (!$tokenValid && $authUserId === 0) {

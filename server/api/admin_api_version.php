@@ -5,7 +5,8 @@
  * GET                 → 当前版本 + 可切换版本列表
  * POST action=switch  → 切换版本（version: v1 | v2），全局生效（App 端启动时自动跟随）
  */
-session_start();
+require_once __DIR__ . '/../config/Session.php';
+Session::start();
 header("Content-Type: application/json; charset=UTF-8");
 header("Access-Control-Allow-Methods: GET, POST, OPTIONS");
 header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With");

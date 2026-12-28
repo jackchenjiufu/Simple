@@ -10,7 +10,8 @@
  * 使用：GET/POST admin_api_monitor.php?admin_token=xxx&admin_uid=xxx
  *       可选参数 action=probe（默认）触发一次探测。
  */
-session_start();
+require_once __DIR__ . '/../../config/Session.php';
+Session::start();
 require_once __DIR__ . '/../admin_auth.php';
 checkAdminAuth('view_stats');
 

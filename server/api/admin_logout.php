@@ -1,7 +1,8 @@
 <?php
 require_once __DIR__ . '/../config/Database.php';
 require_once __DIR__ . "/cors_headers.php";
-session_start();
+require_once __DIR__ . '/../config/Session.php';
+Session::start();
 
 session_unset();
 session_destroy();

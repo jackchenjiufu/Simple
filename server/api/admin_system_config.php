@@ -8,7 +8,8 @@
  * POST action=password → 修改当前管理员密码（校验旧密码）
  * POST action=flush    → 清空全部缓存
  */
-session_start();
+require_once __DIR__ . '/../config/Session.php';
+Session::start();
 header("Content-Type: application/json; charset=UTF-8");
 header("Access-Control-Allow-Methods: GET, POST, OPTIONS");
 header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With");

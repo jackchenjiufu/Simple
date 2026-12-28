@@ -16,6 +16,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 require_once __DIR__ . '/../config/Database.php';
 require_once __DIR__ . '/../config/Config.php';
 require_once __DIR__ . '/../config/RateLimiter.php';
+require_once __DIR__ . '/../config/TokenAuth.php';
 require_once __DIR__ . '/../mail.php';
 
 $database = new Database();
@@ -66,5 +67,8 @@ $stmt = $db->prepare("UPDATE users SET password = :password WHERE id = :id");
 $stmt->bindParam(":password", $hashedPassword);
 $stmt->bindParam(":id", $userId, PDO::PARAM_INT);
 $stmt->execute();
+
+// 重置密码后失效该用户 token 缓存（避免旧登录态继续命中缓存）
+TokenAuth::forgetUserToken($db, $userId);
 
 echo json_encode(["message" => "密码重置成功", "code" => 200], JSON_UNESCAPED_UNICODE);

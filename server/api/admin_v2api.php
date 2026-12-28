@@ -8,7 +8,8 @@
  *
  * 安全：file 参数白名单 [a-z0-9_]+.php 且必须存在于 api/ 根目录，防路径穿越
  */
-session_start();
+require_once __DIR__ . '/../config/Session.php';
+Session::start();
 header("Content-Type: application/json; charset=UTF-8");
 header("Access-Control-Allow-Methods: GET, POST, OPTIONS");
 header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With");

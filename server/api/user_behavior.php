@@ -14,6 +14,7 @@ header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-W
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204); exit; }
 
 require_once __DIR__ . '/../config/Database.php';
+require_once __DIR__ . '/../config/TokenAuth.php';
 
 $input = json_decode(file_get_contents('php://input'), true);
 $type = isset($input['type']) ? trim($input['type']) : '';
@@ -28,15 +29,16 @@ if (!in_array($type, array('content_click', 'page_view', 'page_stay', 'rec_view'
 
 // 用户识别：Session / 用户级 token（登录用户才有推荐价值，未登录不上报）
 $userId = 0;
-if (session_status() === PHP_SESSION_NONE) session_start();
+if (session_status() === PHP_SESSION_NONE) {
+    require_once __DIR__ . '/../config/Session.php';
+    Session::start();
+}
 $userId = isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : 0;
 if (!$userId && isset($_GET['token']) && strlen($_GET['token']) === 64 && ctype_xdigit($_GET['token'])) {
     try {
         $db = (new Database())->getConnection();
-        $st = $db->prepare("SELECT id FROM users WHERE auth_token = ?");
-        $st->execute(array($_GET['token']));
-        $row = $st->fetch(PDO::FETCH_ASSOC);
-        if ($row) $userId = (int)$row['id'];
+        $tokenUser = TokenAuth::findUserByToken($db, $_GET['token']);
+        if ($tokenUser) $userId = (int)$tokenUser['id'];
     } catch (Exception $e) { /* 忽略 */ }
 }
 if ($userId <= 0) {

@@ -53,11 +53,16 @@ class Cache {
         return self::$redis;
     }
 
-    /** 读缓存；null 表示未命中或不可用 */
+    /** 读缓存；null 表示未命中或不可用（Redis 运行中异常同样降级为未命中） */
     public static function get($key) {
         $r = self::conn();
         if ($r === null) return null;
-        $v = $r->get(self::prefix() . $key);
+        try {
+            $v = $r->get(self::prefix() . $key);
+        } catch (Throwable $e) {
+            self::$ok = false;
+            return null;
+        }
         return $v === false ? null : json_decode($v, true);
     }
 
@@ -65,7 +70,44 @@ class Cache {
     public static function set($key, $value, $ttl = 300) {
         $r = self::conn();
         if ($r === null) return false;
-        return $r->setex(self::prefix() . $key, (int)$ttl, json_encode($value, JSON_UNESCAPED_UNICODE));
+        try {
+            return $r->setex(self::prefix() . $key, (int)$ttl, json_encode($value, JSON_UNESCAPED_UNICODE));
+        } catch (Throwable $e) {
+            self::$ok = false;
+            return false;
+        }
+    }
+
+    /** 删除单个 key（精确失效，如 token 缓存；与按前缀批量失效的 forget 区分） */
+    public static function delete($key) {
+        $r = self::conn();
+        if ($r === null) return false;
+        try {
+            return $r->del(self::prefix() . $key) > 0;
+        } catch (Throwable $e) {
+            self::$ok = false;
+            return false;
+        }
+    }
+
+    /**
+     * 登录态 key（token/session）保护：
+     * - 不出现在缓存列表/统计中（避免泄露 token key 原文）
+     * - 不被 forget/flushAll 批量删除（避免后台「清空缓存」把全员踢下线）
+     */
+    private static function isAuthKey($fullKey) {
+        $prefix = self::prefix();
+        return strpos($fullKey, $prefix . 'token:') === 0
+            || strpos($fullKey, $prefix . 'session:') === 0;
+    }
+
+    /** 过滤掉受保护的登录态 key */
+    private static function filterAuthKeys($keys) {
+        $out = array();
+        foreach ($keys as $k) {
+            if (!self::isAuthKey($k)) $out[] = $k;
+        }
+        return $out;
     }
 
     /** 缓存回调：未命中时执行 $callback 并回填（回调返回 null 时不缓存） */
@@ -77,19 +119,23 @@ class Cache {
         return $v;
     }
 
-    /** 按前缀批量失效（SCAN 而非 KEYS，避免阻塞）；pattern 如 'carousels:*' */
+    /** 按前缀批量失效（SCAN 而非 KEYS，避免阻塞）；pattern 如 'carousels:*'；不会删 token/session key */
     public static function forget($pattern) {
         $r = self::conn();
         if ($r === null) return;
         $full = self::prefix() . $pattern;
         $keys = [];
         $it = null;
-        do {
-            $batch = $r->scan($it, $full, 100);
-            if ($batch === false) break;
-            $keys = array_merge($keys, $batch);
-        } while ($it > 0);
-        if (!empty($keys)) $r->del($keys);
+        try {
+            do {
+                $batch = $r->scan($it, $full, 100);
+                if ($batch === false) break;
+                $keys = array_merge($keys, self::filterAuthKeys($batch));
+            } while ($it > 0);
+            if (!empty($keys)) $r->del($keys);
+        } catch (Throwable $e) {
+            self::$ok = false;
+        }
     }
 
     /** 原子自增（限流用）：返回窗口内计数，配合 EXPIRE */
@@ -97,9 +143,14 @@ class Cache {
         $r = self::conn();
         if ($r === null) return false;
         $full = self::prefix() . $key;
-        $n = $r->incr($full);
-        if ($n === 1) $r->expire($full, (int)$ttl);
-        return $n;
+        try {
+            $n = $r->incr($full);
+            if ($n === 1) $r->expire($full, (int)$ttl);
+            return $n;
+        } catch (Throwable $e) {
+            self::$ok = false;
+            return false;
+        }
     }
 
     /** 缓存概况：key 列表（SCAN 前缀）+ 计数 + 总大小；Redis 不可用时返回 null */
@@ -109,25 +160,32 @@ class Cache {
         $prefix = self::prefix();
         $keys = [];
         $it = null;
-        do {
-            $batch = $r->scan($it, $prefix . '*', 200);
-            if ($batch === false) break;
-            foreach ($batch as $k) {
-                $ttl = $r->ttl($k);
-                $len = 0;
-                $v = $r->get($k);
-                if ($v !== false) $len = strlen($v);
-                // phpredis type() 返回整数：1=string 2=set 3=list 4=zset 5=hash
-                $t = $r->type($k);
-                $typeMap = array(1 => 'string', 2 => 'set', 3 => 'list', 4 => 'zset', 5 => 'hash');
-                $keys[] = array(
-                    'key'  => $k,
-                    'ttl'  => ($ttl === false ? -1 : $ttl),
-                    'size' => $len,
-                    'type' => isset($typeMap[$t]) ? $typeMap[$t] : 'other'
-                );
-            }
-        } while ($it > 0);
+        try {
+            do {
+                $batch = $r->scan($it, $prefix . '*', 200);
+                if ($batch === false) break;
+                foreach ($batch as $k) {
+                    // 登录态 key（token/session）不在缓存列表展示
+                    if (self::isAuthKey($k)) continue;
+                    $ttl = $r->ttl($k);
+                    $len = 0;
+                    $v = $r->get($k);
+                    if ($v !== false) $len = strlen($v);
+                    // phpredis type() 返回整数：1=string 2=set 3=list 4=zset 5=hash
+                    $t = $r->type($k);
+                    $typeMap = array(1 => 'string', 2 => 'set', 3 => 'list', 4 => 'zset', 5 => 'hash');
+                    $keys[] = array(
+                        'key'  => $k,
+                        'ttl'  => ($ttl === false ? -1 : $ttl),
+                        'size' => $len,
+                        'type' => isset($typeMap[$t]) ? $typeMap[$t] : 'other'
+                    );
+                }
+            } while ($it > 0);
+        } catch (Throwable $e) {
+            self::$ok = false;
+            return null;
+        }
         return array(
             'keys'       => $keys,
             'count'      => count($keys),
@@ -135,19 +193,23 @@ class Cache {
         );
     }
 
-    /** 清空全部前缀缓存，返回删除的 key 数量 */
+    /** 清空全部前缀缓存，返回删除的 key 数量（token/session 等登录态 key 受保护不删） */
     public static function flushAll() {
         $r = self::conn();
         if ($r === null) return 0;
         $prefix = self::prefix();
         $keys = [];
         $it = null;
-        do {
-            $batch = $r->scan($it, $prefix . '*', 200);
-            if ($batch === false) break;
-            $keys = array_merge($keys, $batch);
-        } while ($it > 0);
-        if (!empty($keys)) return $r->del($keys);
+        try {
+            do {
+                $batch = $r->scan($it, $prefix . '*', 200);
+                if ($batch === false) break;
+                $keys = array_merge($keys, self::filterAuthKeys($batch));
+            } while ($it > 0);
+            if (!empty($keys)) return $r->del($keys);
+        } catch (Throwable $e) {
+            self::$ok = false;
+        }
         return 0;
     }
 

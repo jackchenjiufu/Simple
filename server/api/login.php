@@ -1,7 +1,8 @@
 <?php
 // 启动session，用于用户认证
 require_once __DIR__ . '/cors_headers.php';
-session_start();
+require_once __DIR__ . '/../config/Session.php';
+Session::start();
 // 设置CORS头，允许跨域请求
 // 设置响应内容类型为JSON
 header("Content-Type: application/json; charset=UTF-8");
@@ -18,6 +19,8 @@ include_once __DIR__ . '/../config/Database.php';
 include_once __DIR__ . '/log_helper.php';
 // 引入速率限制
 require_once __DIR__ . '/../config/RateLimiter.php';
+// 引入 Token 缓存（Redis 优先，Redis 不可用自动回退查库）
+require_once __DIR__ . '/../config/TokenAuth.php';
 
 // 创建数据库实例
 $database = new Database();
@@ -117,9 +120,19 @@ if (
         // 将token存储到session中
         $_SESSION['token'] = $token;
         
+        // 读取旧 token（若有）：换 token 后必须立即失效旧 token 的 Redis 缓存，
+        // 否则旧 token 在缓存 TTL 内仍能通过校验（旧设备未真正下线）
+        $oldTokenStmt = $db->prepare("SELECT auth_token FROM users WHERE id = ? LIMIT 1");
+        $oldTokenStmt->execute([$row['id']]);
+        $oldToken = $oldTokenStmt->fetchColumn();
+
         // 将token持久化到数据库，用于App原生环境跨请求认证
         $tokenStmt = $db->prepare("UPDATE users SET auth_token = ? WHERE id = ?");
         $tokenStmt->execute([$token, $row['id']]);
+
+        // 失效旧 token 缓存 + 预热新 token 缓存（Redis 不可用时静默跳过，校验自动回退查库）
+        TokenAuth::forgetToken($oldToken);
+        TokenAuth::rememberToken($row['id'], $row['username'], $token);
         
         // 确保created_at字段存在
         if (!isset($row['created_at'])) {

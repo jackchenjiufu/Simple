@@ -11,7 +11,8 @@
  */
 // 安全启动会话（避免被 require 的子文件重复触发 E_NOTICE）
 if (session_status() === PHP_SESSION_NONE) {
-    session_start();
+    require_once __DIR__ . '/../config/Session.php';
+    Session::start();
 }
 
 // === 引导：加载核心组件 ===
@@ -21,6 +22,7 @@ require_once __DIR__ . '/../middleware/CorsMiddleware.php';
 require_once __DIR__ . '/../middleware/LogMiddleware.php';
 require_once __DIR__ . '/../middleware/ErrorMiddleware.php';
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';
+require_once __DIR__ . '/../config/TokenAuth.php';
 require_once __DIR__ . '/../services/UserService.php';
 require_once __DIR__ . '/../services/ContentService.php';
 
@@ -160,6 +162,7 @@ switch ($resource) {
     case 'crawl_douyin_hotsearch':
     case 'crawl_hotsearch':
     case 'crawl_images':
+    case 'logout':
     case 'admin_login':
     case 'admin_logout':
     case 'admin_users':
@@ -320,7 +323,22 @@ function handleAuth($method, $id, $data = null) {
 
         case 'logout':
             if ($method !== 'POST') { methodNotAllowed(); return; }
-            session_destroy();
+            // 带 Bearer token 时一并作废该 token（清 Redis 缓存 + 置空 users.auth_token）
+            $authHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
+            if ($authHeader !== '' && stripos($authHeader, 'Bearer ') === 0) {
+                $tk = trim(substr($authHeader, 7));
+                if ($tk !== '') {
+                    try {
+                        $dbOut = (new Database())->getConnection();
+                        TokenAuth::revokeToken($dbOut, $tk);
+                    } catch (Throwable $e) {
+                        TokenAuth::forgetToken($tk);
+                    }
+                }
+            }
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_destroy();
+            }
             http_response_code(200);
             echo json_encode(['code' => 200, 'message' => '登出成功'], JSON_UNESCAPED_UNICODE);
             break;
@@ -507,12 +525,11 @@ function resolveBearerAuth($db) {
     if ($auth === '' || stripos($auth, 'Bearer ') !== 0) return;
     $token = trim(substr($auth, 7));
     if ($token === '' || strlen($token) < 32 || !ctype_xdigit($token)) return;
-    $stmt = $db->prepare("SELECT id, username FROM users WHERE auth_token = ? LIMIT 1");
-    $stmt->execute([$token]);
-    $u = $stmt->fetch(PDO::FETCH_ASSOC);
+    // token → 用户走 TokenAuth（Redis 缓存优先，未命中/Redis 不可用查库）
+    $u = TokenAuth::findUserByToken($db, $token);
     if ($u && !isset($_SESSION['user_id'])) {
         $_SESSION['user_id'] = (int)$u['id'];
-        $_SESSION['username'] = $u['username'];
+        $_SESSION['username'] = isset($u['username']) ? $u['username'] : '';
     }
 }
 function unauthorized() {

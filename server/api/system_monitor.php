@@ -10,7 +10,8 @@
  */
 
 // 启动session，用于管理员认证
-session_start();
+require_once __DIR__ . '/../config/Session.php';
+Session::start();
 // 设置CORS头，允许跨域请求
 // 设置响应内容类型为JSON
 header("Content-Type: application/json; charset=UTF-8");
