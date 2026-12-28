@@ -346,7 +346,7 @@ const config = {
 
 - ~~RateLimiter 迁移 Redis（P1）~~ → 已完成（见文末「后续更新」）
 - ~~统计/画像/Feed 缓存（P1/P2）~~ → 统计/监控接口短 TTL 缓存已完成（见文末「后续更新」），画像/Feed 缓存按需
-- 会话/Token Redis（P3）
+- ~~会话/Token Redis（P3）~~ → 已完成（见文末「后续更新」）
 - v2 接口逐个重写（阶段 3，按需）
 
 ### 部署与验证注意
@@ -368,4 +368,9 @@ const config = {
 - **v2 轮播转发**：`server/api/v2/get_carousels.php` 改为直接转发 v1 实现，保留跳转字段（提交 `ea0ad59`）。
 - **前端版本开关调整**：不再用 `utils/config.js` 中静态 `apiVersion: 0` 开关，改为后端下发——`api_version.php`（公开读取）与 `admin_api_version.php`（管理员切换 v1/v2/v3，存于 `api_settings` 表）；App 启动时拉取版本写入 storage(`apiVersion`)，`utils/config.js` 的 `baseUrl` 动态拼接版本段。
 - 新增 `server/api/v2/` 下的转发文件（如 `admin_api_docs`、`admin_api_monitor`、`admin_database`、`admin_recommend`、`admin_system_config`、`get_carousels`、`recommend_images`、`site_info`、`user_behavior`）。
+- **会话 / Token 迁 Redis（P3）**：
+  - 新增 `server/config/TokenAuth.php`：token 校验走 Redis 缓存 `doo:token:<token>`（值仅 `{id, username}`，TTL = `api.token_expiry` 默认 3600s；role/status 等权限字段始终读库）；未命中或 Redis 不可用/异常自动回退查库并回填。所有 token 校验点（`index.php` Bearer 解析、`admin_auth.php`、`messages.php`、`comments.php`、`heartbeat.php`、`delete_account.php`、`user_behavior.php`、`update_user.php`、`upload.php`、`upload_image.php`、`AuthMiddleware.php`）统一接入。
+  - 失效路径：`login.php` 换 token 时删除旧 token 缓存并预热新 token；新增 `server/api/logout.php`（App 已调用但此前缺失）作废当前 Bearer token（清缓存 + 置空 `users.auth_token` + 销毁 session）；`change_password.php` / `reset_password.php` / `admin_users.php`（删用户、改用户名）/ `user_delete_helper.php` 失效对应用户 token 缓存；`index.php` 的 REST `auth/logout` 同样作废 Bearer token。
+  - 新增 `server/config/Session.php`：`Session::start()` 在 Redis 可用时用自定义 `RedisSessionHandler` 将 PHP session 存到 `doo:session:<PHPSESSID>`（TTL 取 `REDIS_SESSION_TTL`，<=0 时用 `session.gc_maxlifetime`，每次请求续期）；Redis 未启用/扩展缺失/连接失败/运行异常时自动回退 PHP 默认文件 session。服务端 64 个 `session_start()` 调用点已统一替换为 `Session::start()`；`.env` 新增 `REDIS_SESSION`、`REDIS_SESSION_TTL`。
+  - `Cache.php` 新增 `delete()` 精确删 key，`get/set/incr/forget/stats/flushAll` 增加 Redis 异常捕获降级；`stats/forget/flushAll` 保护并隐藏 `token:`、`session:` 前缀 key（后台「清空缓存」不会导致全员掉登录态，也不在列表暴露 token key）。
 

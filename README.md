@@ -20,6 +20,7 @@
 - **API 版本机制**：`server/api/index.php` 统一路由，按 URL 前缀（如 `/api/v2/login.php`）解析版本并返回 `X-API-Version` 响应头；v2 请求优先加载 `server/api/v2/` 下的同名文件（多数是转发到 v1 实现的薄包装），否则回退到 v1 根目录文件。当前版本存于 `api_settings` 表：`api_version.php` 公开读取，`admin_api_version.php` 管理切换（v1 / v2 / v3）。App 启动时拉取并写入本地 storage 的 `apiVersion`，`utils/config.js` 的 `baseUrl` 据此切换路径。注意：nginx 下 `.htaccess` 不生效，v2 接口需要对应的物理文件。
 - 根目录的 `v2_index.php`、`v2_admin_v2api.php` 是历史遗留副本；现行入口为 `server/api/index.php`、`server/api/admin_v2api.php`。
 - **Redis 缓存与限流**：`server/config/Cache.php` 封装 Redis（需 phpredis 扩展；不可用时静默降级走数据库）；`RateLimiter` 优先走 Redis，失败回退 MySQL `rate_limits` 表；轮播/文章/公告/推荐/统计监控等接口有缓存，写接口做失效。
+- **Token 缓存与 Redis Session**：`server/config/TokenAuth.php` 把 `users.auth_token` 校验结果缓存到 Redis（`doo:token:<token>`，TTL 取 `api.token_expiry` 默认 3600s），未命中或 Redis 故障自动回退查库；登录换 token / `logout.php` / 改密 / 重置密码 / 删用户时失效对应缓存。`server/config/Session.php` 提供 `Session::start()`：Redis 可用时 PHP session 存 `doo:session:<PHPSESSID>`（`REDIS_SESSION` / `REDIS_SESSION_TTL` 可调，默认跟随 `session.gc_maxlifetime`），Redis 不可用时自动回退默认文件 session。后台「清空全部缓存」不会删除 token/session key。
 - **GLM 图片自动打标**：`server/api/tag_glm.php`（`.env` 中 `GLM_API_KEY`、`AI_UPLOAD_AUTOTAG` 等），上传后可自动写入 `content.category/tags`，admin-vue 内容管理有「批量 AI 打标」入口。
 - **WebSocket 私聊推送**：`websocket/ws-server.js` 已改为校验 `users.auth_token`（详见 `websocket/README.md`）；App 通过 `utils/ws.js` 接入，断线时保留轮询兜底。
 
