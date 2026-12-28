@@ -2,6 +2,8 @@
 
 > 适用项目：Simple / DOO（PHP 7.2+ / MySQL / uni-app Vue3）
 > 设计原则：**渐进式、零破坏、可回滚**。所有改动不改变现有 95+ 接口行为，旧 App 无需发版即可平滑过渡。
+>
+> **现状说明（2026-12-28）**：`server/` 与 `admin-web/` 已脱敏入仓（提交 `4311b29`），不再是 `.gitignore` 外目录；当前 `server/api/` 下约 116 个 PHP 文件（含入口与公共辅助，其余为接口文件）、`server/api/v2/` 下 9 个 v2 文件，文中「95+ 接口 / 80+ 传统文件 / 93 路由」为方案撰写时的口径，以仓库实际文件为准。文末「后续更新」记录了实施后的变化。
 
 ---
 
@@ -342,8 +344,8 @@ const config = {
 
 ### 未做（按方案后续排期）
 
-- RateLimiter 迁移 Redis（P1）
-- 统计/画像/Feed 缓存（P1/P2）
+- ~~RateLimiter 迁移 Redis（P1）~~ → 已完成（见文末「后续更新」）
+- ~~统计/画像/Feed 缓存（P1/P2）~~ → 统计/监控接口短 TTL 缓存已完成（见文末「后续更新」），画像/Feed 缓存按需
 - 会话/Token Redis（P3）
 - v2 接口逐个重写（阶段 3，按需）
 
@@ -354,5 +356,16 @@ const config = {
   1. `curl /api/get_carousels.php` 与 `curl /api/v2/get_carousels.php` 返回一致，且后者响应头含 `X-API-Version: v2`
   2. 后台修改轮播图/公告/文章后，对应列表接口应返回最新数据（缓存已失效）
   3. 服务器需安装 phpredis 扩展并配置 server/config/.env 的 REDIS_* 变量；未安装时自动降级走数据库，接口行为不变
-- server/ 目录在 .gitignore 中（生产通过 deploy 脚本直传），本次改动未纳入 git 追踪
+- ~~server/ 目录在 .gitignore 中（生产通过 deploy 脚本直传），本次改动未纳入 git 追踪~~（已过时：`server/` 与 `admin-web/` 已于提交 `4311b29` 脱敏入仓）
+
+---
+
+## 后续更新（2026-12-28）
+
+- `server/` 与 `admin-web/` 已脱敏入仓，本方案涉及的 PHP 文件现均纳入 git 追踪（真实 `.env`、数据库导出、上传/下载运行数据仍被 `.gitignore` 忽略）。
+- **RateLimiter 迁移 Redis**：`server/config/RateLimiter.php` 优先使用 Redis（`Cache::incr` 原子计数 + TTL 窗口），Redis 不可用或未启用时回退 MySQL `rate_limits` 表（提交 `cee729b`）。
+- **统计/监控缓存**：统计与监控接口增加短 TTL 缓存，`update_meta` 清理推荐缓存（提交 `b126e4f`）。
+- **v2 轮播转发**：`server/api/v2/get_carousels.php` 改为直接转发 v1 实现，保留跳转字段（提交 `ea0ad59`）。
+- **前端版本开关调整**：不再用 `utils/config.js` 中静态 `apiVersion: 0` 开关，改为后端下发——`api_version.php`（公开读取）与 `admin_api_version.php`（管理员切换 v1/v2/v3，存于 `api_settings` 表）；App 启动时拉取版本写入 storage(`apiVersion`)，`utils/config.js` 的 `baseUrl` 动态拼接版本段。
+- 新增 `server/api/v2/` 下的转发文件（如 `admin_api_docs`、`admin_api_monitor`、`admin_database`、`admin_recommend`、`admin_system_config`、`get_carousels`、`recommend_images`、`site_info`、`user_behavior`）。
 
