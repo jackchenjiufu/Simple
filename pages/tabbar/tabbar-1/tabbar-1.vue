@@ -414,27 +414,26 @@ export default {
 		goAnnouncement(id) {
 			if (id) uni.navigateTo({ url: '/pages/content/announcement-detail?id=' + id });
 		},
-		// ===== 推荐流（PRD v1.1：content.php?sort=simple，置顶 → 最新，两层） =====
+		// ===== 推荐流（PRD v2.1 §9 恢复原推荐逻辑：recommend_images.php，带 source_name/published_at 展示字段） =====
 		loadRecommend() {
 			const base = apiConfig.baseUrl;
+			const uid = uni.getStorageSync('userId') || 0;
+			const url = base + 'recommend_images.php' + (uid ? '?user_id=' + uid : '');
 			uni.request({
-				url: base + 'content.php',
+				url: url,
 				method: 'GET',
-				data: { sort: 'simple', limit: 40, offset: 0 },
 				timeout: 10000,
 				success: (res) => {
 					if (res.statusCode === 200 && res.data && res.data.code === 200) {
-						const list = (res.data.data && res.data.data.contents) || [];
+						const d = res.data.data || {};
+						const list = d.items || [];
 						this.recItems = list.map(c => ({
-							id: c.id,
-							image_url: c.image_url || (Array.isArray(c.images) && c.images[0]) || '',
-							video_url: c.video_url || '',
+							...c,
 							title: c.title || '',
 							source_name: c.source_name || '',
-							published_at: c.published_at || c.created_at || '',
-							is_pinned: c.is_pinned || 0
+							published_at: c.published_at || c.created_at || ''
 						}));
-						this.recTitle = '推荐';
+						this.recTitle = d.title || '为你推荐';
 						// 埋点：feed_view_item（曝光，前 20 条按位次）
 						this.recItems.slice(0, 20).forEach((img, idx) => {
 							if (img && img.id) behavior.feedView(img.id, idx + 1);

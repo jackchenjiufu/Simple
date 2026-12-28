@@ -106,6 +106,12 @@
 			}
 		},
 		{
+			"path": "pages/content/post-video",
+			"style": {
+				"navigationStyle": "custom"
+			}
+		},
+		{
 			"path": "pages/content/video-player",
 			"style": {
 				"navigationStyle": "custom"

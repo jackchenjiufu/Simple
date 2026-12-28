@@ -46,9 +46,9 @@
 				<text class="menu-text">个人信息</text>
 				<text class="menu-arrow">›</text>
 			</view>
-			<!-- 工时：原 Tab 移入「我 → 工时」（PRD v1.1 §4，原页面原能力不动） -->
-			<view class="menu-item" @click="handleMenuClick('overtime')">
-				<text class="menu-text">工时</text>
+			<!-- 发布视频（陈先生 12-28：去掉工时入口，改为发布视频；工时页代码与数据保留不删） -->
+			<view class="menu-item" @click="handleMenuClick('postVideo')">
+				<text class="menu-text">发布视频</text>
 				<text class="menu-arrow">›</text>
 			</view>
 			<!-- 发布图文帖（PRD v1.1 §5.1） -->
@@ -479,7 +479,7 @@ export default {
 			// 菜单页面映射
 			const pageMap = {
 				personalInfo: '/pages/user/personal-info', // 个人信息
-				overtime: '/pages/tabbar/tabbar-2/tabbar-2', // 工时（原 Tab，现从「我」进入）
+				postVideo: '/pages/content/post-video', // 发布视频
 				monitor: '/pages/monitor/index', // 系统监控（原 Tab，现从「我」进入）
 
 feedback: '/pages/user/my-feedback', // 问题反馈
