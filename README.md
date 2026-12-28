@@ -188,6 +188,8 @@ PORT=9000 node server.js    # 指定端口
 
 ## 文档
 
+- `server-v3/`：V3 NestJS 后端（139 `/www/server/doo-node-v3-src` 的同步：monitor 服务探测 CRUD / 告警 / 监控看板等，接口 `/doo/server/api/v3/*`）。
+
 - [`server-monitor/README.md`](server-monitor/README.md)、[`io-service/README.md`](io-service/README.md)、[`websocket/README.md`](websocket/README.md)：对应子服务的说明。
 - [`项目架构与功能文档.md`](项目架构与功能文档.md)：按仓库现状整理的架构与功能文档。
 - `方案-*.md`：历史设计方案（PHP 后端时期为主），部分已在文末补充现状说明。

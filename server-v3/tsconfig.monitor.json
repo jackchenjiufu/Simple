@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.build.json",
+  "compilerOptions": {
+    "outDir": "./dist-monitor",
+    "rootDir": "./src"
+  },
+  "include": [
+    "src/monitor-main.ts",
+    "src/monitor-app.module.ts",
+    "src/common/**/*.ts",
+    "src/config/**/*.ts",
+    "src/modules/monitor/**/*.ts"
+  ]
+}

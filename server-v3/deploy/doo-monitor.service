@@ -1,0 +1,20 @@
+# /etc/systemd/system/doo-monitor.service
+# 独立监控服务（阶段 4 ①）：复用 doo-node-v3 的 MonitorModule，只监听 127.0.0.1:3110。
+# 注意：systemd 的 EnvironmentFile= 会覆盖 Environment=，所以 PORT 用第二个 EnvironmentFile
+# （/www/server/doo-monitor/port.env，内容 PORT=3110）覆盖 139 .env 里的 PORT=3100。
+[Unit]
+Description=DOO Monitor Node (NestJS, standalone :3110)
+After=network.target mysql.service
+
+[Service]
+WorkingDirectory=/www/server/doo-monitor
+ExecStart=/opt/node22/bin/node /www/server/doo-monitor/dist/monitor-main.js
+Restart=always
+RestartSec=3
+EnvironmentFile=/www/server/doo-node-v3/.env
+EnvironmentFile=/www/server/doo-monitor/port.env
+Environment=LOG_APP=doo-monitor LOG_SERVICE=doo-monitor-api
+User=root
+
+[Install]
+WantedBy=multi-user.target
