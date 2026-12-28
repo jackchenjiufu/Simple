@@ -1,0 +1,14 @@
+[Unit]
+Description=DOO Image SIFT Service
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/www/wwwroot/YOUR_SERVER_IP_7070/doo/server/image_service
+ExecStart=/usr/bin/python3 /www/wwwroot/YOUR_SERVER_IP_7070/doo/server/image_service/image_service.py
+Restart=always
+RestartSec=3
+Environment=IMAGE_SERVICE_PORT=8090
+
+[Install]
+WantedBy=multi-user.target

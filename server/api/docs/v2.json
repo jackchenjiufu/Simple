@@ -1,0 +1,82 @@
+[
+  {
+    "path": "/doo/server/api/v2/get_carousels.php",
+    "methods": [
+      "GET"
+    ],
+    "desc": "V2 真实实现——轮播图列表（V2 改造首例）。返回 is_active=1 记录按 sort_order 升序，响应多 is_active 字段。",
+    "paramsText": "[{\"name\": \"limit\", \"required\": 0, \"desc\": \"默认5\"}]",
+    "example": "{\"message\":\"获取成功\",\"code\":200,\"data\":[{\"id\":1,\"title\":\"轮播1\",\"author\":\"admin\",\"image\":\"...\",\"sort\":1,\"is_active\":1}]}",
+    "group": "内容"
+  },
+  {
+    "path": "/doo/server/api/v2/admin_api_monitor.php",
+    "methods": [
+      "GET"
+    ],
+    "desc": "V2 独立实现——API 监控面板。返回 API/服务器/数据库统计与按接口聚合数据。",
+    "paramsText": "[{\"name\": \"start\", \"required\": 0, \"desc\": \"开始时间\"}, {\"name\": \"end\", \"required\": 0, \"desc\": \"结束时间\"}]",
+    "example": "{\"message\":\"获取成功\",\"code\":200,\"data\":{\"stats\":{\"api\":{\"total\":1000,\"fail\":2},\"db\":{\"total\":500},\"self\":{\"total\":300,\"fail\":1,\"avg_ms\":12}},\"endpoints\":[{\"name\":\"login\",\"c\":120,\"f\":1,\"a\":15}],\"agg\":{}}}",
+    "group": "系统"
+  },
+  {
+    "path": "/doo/server/api/v2/site_info.php",
+    "methods": [
+      "GET"
+    ],
+    "desc": "转发壳（行为同 V1）——站点信息。",
+    "paramsText": "[]",
+    "example": "{\"message\":\"获取成功\",\"code\":200,\"data\":{\"site_name\":\"...\",\"logo\":\"...\"}}",
+    "group": "内容"
+  },
+  {
+    "path": "/doo/server/api/v2/user_behavior.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "转发壳（行为同 V1）——批量上报用户行为。",
+    "paramsText": "[{\"name\": \"type\", \"required\": 1, \"desc\": \"page_view/content_click/recommend_show/recommend_click/page_stay\"}, {\"name\": \"content_id\", \"required\": 0}, {\"name\": \"duration\", \"required\": 0}]",
+    "example": "{\"message\":\"已记录\",\"code\":200,\"data\":{\"recorded\":true}}",
+    "group": "行为"
+  },
+  {
+    "path": "/doo/server/api/v2/recommend_images.php",
+    "methods": [
+      "GET"
+    ],
+    "desc": "转发壳（行为同 V1）——图片智能推荐。",
+    "paramsText": "[{\"name\": \"limit\", \"required\": 0}, {\"name\": \"offset\", \"required\": 0}]",
+    "example": "{\"message\":\"获取成功\",\"code\":200,\"data\":[{\"id\":1,\"url\":\"...\",\"algorithm\":\"hybrid\"}]}",
+    "group": "推荐"
+  },
+  {
+    "path": "/doo/server/api/v2/admin_recommend.php",
+    "methods": [
+      "GET"
+    ],
+    "desc": "转发壳（行为同 V1）——推荐系统管理（算法配置/回滚）。",
+    "paramsText": "[]",
+    "example": "{\"message\":\"获取成功\",\"code\":200,\"data\":{\"algorithms\":[]}}",
+    "group": "管理"
+  },
+  {
+    "path": "/doo/server/api/v2/admin_system_config.php",
+    "methods": [
+      "GET"
+    ],
+    "desc": "转发壳（行为同 V1）——系统配置管理。",
+    "paramsText": "[]",
+    "example": "{\"message\":\"获取成功\",\"code\":200,\"data\":{}}",
+    "group": "管理"
+  },
+  {
+    "path": "/doo/server/api/v2/admin_database.php",
+    "methods": [
+      "GET"
+    ],
+    "desc": "转发壳（行为同 V1）——数据库管理（表浏览/结构/SQL执行）。",
+    "paramsText": "[]",
+    "example": "{\"message\":\"获取成功\",\"code\":200,\"data\":{\"tables\":[]}}",
+    "group": "管理"
+  }
+]

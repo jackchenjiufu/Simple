@@ -1,0 +1,312 @@
+[
+  {
+    "path": "/doo/server/api/login.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "用户登录，成功返回用户信息+token；admin/super_admin 额外返回 admin_token",
+    "paramsText": "[{\"name\": \"username\", \"required\": 1}, {\"name\": \"password\", \"required\": 1}]",
+    "example": "{\"message\":\"登录成功\",\"code\":200,\"data\":{\"user\":{\"id\":1,\"username\":\"admin\",\"nickname\":\"管理员\",\"avatar\":\"\",\"role\":\"admin\",\"level\":1,\"created_at\":\"2026-08-23 09:00:00\"},\"token\":\"64字符hex\",\"admin_token\":\"(admin才有)\"}}",
+    "group": "认证"
+  },
+  {
+    "path": "/doo/server/api/register.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "注册新用户，昵称默认为用户名；GET 返回健康检查",
+    "paramsText": "[{\"name\": \"username\", \"required\": 1}, {\"name\": \"password\", \"required\": 1}, {\"name\": \"nickname\", \"required\": 0}]",
+    "example": "{\"message\":\"注册成功\",\"code\":201,\"data\":{\"username\":\"newuser\"}}",
+    "group": "认证"
+  },
+  {
+    "path": "/doo/server/api/forgot_password.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "忘记密码，发送重置邮件/验证码",
+    "paramsText": "[{\"name\": \"username\", \"required\": 1}]",
+    "example": "{\"message\":\"已发送重置邮件\",\"code\":200}",
+    "group": "认证"
+  },
+  {
+    "path": "/doo/server/api/reset_password.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "重置密码（需验证码/token）",
+    "paramsText": "[{\"name\": \"username\", \"required\": 1}, {\"name\": \"code\", \"required\": 1}, {\"name\": \"new_password\", \"required\": 1}]",
+    "example": "{\"message\":\"密码已重置\",\"code\":200}",
+    "group": "认证"
+  },
+  {
+    "path": "/doo/server/api/change_password.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "修改密码，需验证旧密码（需登录）",
+    "paramsText": "[{\"name\": \"old_password\", \"required\": 1}, {\"name\": \"new_password\", \"required\": 1}]",
+    "example": "{\"message\":\"修改成功\",\"code\":200}",
+    "group": "认证"
+  },
+  {
+    "path": "/doo/server/api/delete_account.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "注销账号。传 action=cancel 取消注销（3天冷静期）",
+    "paramsText": "[{\"name\": \"action\", \"required\": 0, \"desc\": \"cancel=取消注销\"}]",
+    "example": "{\"message\":\"注销申请已提交，3天后生效\",\"code\":200}",
+    "group": "认证"
+  },
+  {
+    "path": "/doo/server/api/admin_login.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "管理员登录，非 admin/super_admin 返回 403",
+    "paramsText": "[{\"name\": \"username\", \"required\": 1}, {\"name\": \"password\", \"required\": 1}]",
+    "example": "{\"message\":\"登录成功\",\"code\":200,\"data\":{\"token\":\"...\",\"role\":\"admin\"}}",
+    "group": "认证"
+  },
+  {
+    "path": "/doo/server/api/admin_logout.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "管理员登出",
+    "paramsText": "[]",
+    "example": "{\"message\":\"登出成功\",\"code\":200}",
+    "group": "认证"
+  },
+  {
+    "path": "/doo/server/api/get_users.php",
+    "methods": [
+      "GET"
+    ],
+    "desc": "用户列表（需登录/管理员）",
+    "paramsText": "[{\"name\": \"page\", \"required\": 0}, {\"name\": \"pageSize\", \"required\": 0}]",
+    "example": "{\"message\":\"获取成功\",\"code\":200,\"data\":{\"list\":[{\"id\":1,\"username\":\"admin\",\"nickname\":\"管理员\",\"avatar\":\"\"}],\"total\":10,\"page\":1,\"pageSize\":10}}",
+    "group": "用户"
+  },
+  {
+    "path": "/doo/server/api/update_user.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "更新当前用户资料（动态更新非空字段，需登录）",
+    "paramsText": "[{\"name\": \"nickname\", \"required\": 0}, {\"name\": \"avatar\", \"required\": 0}, {\"name\": \"background_image\", \"required\": 0}, {\"name\": \"bio\", \"required\": 0}]",
+    "example": "{\"message\":\"更新成功\",\"code\":200}",
+    "group": "用户"
+  },
+  {
+    "path": "/doo/server/api/user_profile.php",
+    "methods": [
+      "GET"
+    ],
+    "desc": "当前登录用户完整信息（需登录）",
+    "paramsText": "[]",
+    "example": "{\"message\":\"获取成功\",\"code\":200,\"data\":{\"id\":1,\"username\":\"admin\",\"nickname\":\"管理员\",\"avatar\":\"\",\"level\":1,\"followers\":10001,\"created_at\":\"2026-01-19 15:23:47\"}}",
+    "group": "用户"
+  },
+  {
+    "path": "/doo/server/api/content.php",
+    "methods": [
+      "GET"
+    ],
+    "desc": "内容详情或分页列表",
+    "paramsText": "[{\"name\": \"id\", \"required\": 0}, {\"name\": \"limit\", \"required\": 0, \"desc\": \"默认20\"}, {\"name\": \"offset\", \"required\": 0}, {\"name\": \"status\", \"required\": 0, \"desc\": \"published等\"}, {\"name\": \"category\", \"required\": 0}]",
+    "example": "{\"message\":\"获取成功\",\"code\":200,\"data\":{\"list\":[{\"id\":1,\"title\":\"标题\",\"content\":\"正文\",\"image_url\":\"\",\"video_url\":\"\",\"category\":\"tech\",\"tags\":[\"a\"]}],\"total\":50}}",
+    "group": "内容"
+  },
+  {
+    "path": "/doo/server/api/content.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "创建内容（需登录）",
+    "paramsText": "[{\"name\": \"title\", \"required\": 1}, {\"name\": \"content\", \"required\": 1}, {\"name\": \"user_id\", \"required\": 1}, {\"name\": \"image_url\", \"required\": 0}, {\"name\": \"video_url\", \"required\": 0}, {\"name\": \"tags\", \"required\": 0}, {\"name\": \"category\", \"required\": 0}, {\"name\": \"status\", \"required\": 0}]",
+    "example": "{\"message\":\"创建成功\",\"code\":201,\"data\":{\"id\":1}}",
+    "group": "内容"
+  },
+  {
+    "path": "/doo/server/api/content.php",
+    "methods": [
+      "PUT"
+    ],
+    "desc": "更新内容（需登录，仅本人/管理员）",
+    "paramsText": "[{\"name\": \"id\", \"required\": 1}]",
+    "example": "{\"message\":\"更新成功\",\"code\":200}",
+    "group": "内容"
+  },
+  {
+    "path": "/doo/server/api/content.php",
+    "methods": [
+      "DELETE"
+    ],
+    "desc": "删除内容（需登录，仅本人/管理员）",
+    "paramsText": "[{\"name\": \"id\", \"required\": 1}]",
+    "example": "{\"message\":\"删除成功\",\"code\":200}",
+    "group": "内容"
+  },
+  {
+    "path": "/doo/server/api/feed.php",
+    "methods": [
+      "GET"
+    ],
+    "desc": "视频 Feed 流（近20条，无需认证）",
+    "paramsText": "[]",
+    "example": "{\"message\":\"获取成功\",\"code\":200,\"data\":[{\"id\":1,\"title\":\"视频标题\",\"description\":\"描述\",\"video_url\":\"\",\"cover\":\"\",\"views\":100,\"created_at\":\"2026-08-23\",\"author\":\"admin\"}]}",
+    "group": "内容"
+  },
+  {
+    "path": "/doo/server/api/get_images.php",
+    "methods": [
+      "GET"
+    ],
+    "desc": "图片列表（ID降序）",
+    "paramsText": "[{\"name\": \"category\", \"required\": 0}, {\"name\": \"limit\", \"required\": 0}, {\"name\": \"offset\", \"required\": 0}]",
+    "example": "{\"message\":\"获取成功\",\"code\":200,\"data\":{\"list\":[{\"id\":1,\"url\":\"...\",\"thumbnail\":\"...\"}],\"total\":100,\"limit\":20,\"offset\":0}}",
+    "group": "内容"
+  },
+  {
+    "path": "/doo/server/api/get_carousels.php",
+    "methods": [
+      "GET"
+    ],
+    "desc": "轮播图列表（is_active=1，sort升序）",
+    "paramsText": "[{\"name\": \"limit\", \"required\": 0, \"desc\": \"默认5\"}]",
+    "example": "{\"message\":\"获取成功\",\"code\":200,\"data\":[{\"id\":1,\"title\":\"轮播1\",\"author\":\"admin\",\"image\":\"...\",\"sort\":1}]}",
+    "group": "内容"
+  },
+  {
+    "path": "/doo/server/api/get_articles.php",
+    "methods": [
+      "GET"
+    ],
+    "desc": "文章列表（created_at降序）",
+    "paramsText": "[{\"name\": \"category\", \"required\": 0}, {\"name\": \"limit\", \"required\": 0}, {\"name\": \"offset\", \"required\": 0}]",
+    "example": "{\"message\":\"获取成功\",\"code\":200,\"data\":{\"list\":[{\"id\":1,\"title\":\"文章标题\",\"content\":\"正文\",\"author\":\"admin\",\"created_at\":\"2026-08-23\"}],\"total\":30}}",
+    "group": "内容"
+  },
+  {
+    "path": "/doo/server/api/get_versions.php",
+    "methods": [
+      "GET"
+    ],
+    "desc": "版本列表（降序，limit30）",
+    "paramsText": "[]",
+    "example": "{\"message\":\"获取成功\",\"code\":200,\"data\":[{\"version\":\"1.2.3\",\"description\":\"新增功能\",\"file_url\":\"...\",\"created_at\":\"2026-08-01\"}]}",
+    "group": "内容"
+  },
+  {
+    "path": "/doo/server/api/announcements.php",
+    "methods": [
+      "GET"
+    ],
+    "desc": "公告列表（启用项，降序）",
+    "paramsText": "[]",
+    "example": "{\"message\":\"获取成功\",\"code\":200,\"data\":[{\"id\":1,\"title\":\"公告标题\",\"content\":\"内容\",\"created_at\":\"2026-08-23\"}]}",
+    "group": "内容"
+  },
+  {
+    "path": "/doo/server/api/comments.php",
+    "methods": [
+      "GET"
+    ],
+    "desc": "评论列表",
+    "paramsText": "[{\"name\": \"content_id\", \"required\": 1}, {\"name\": \"page\", \"required\": 0}, {\"name\": \"limit\", \"required\": 0}]",
+    "example": "{\"message\":\"获取成功\",\"code\":200,\"data\":{\"list\":[{\"id\":1,\"user_id\":1,\"content\":\"评论内容\",\"content_id\":10}],\"total\":5,\"page\":1}}",
+    "group": "社交"
+  },
+  {
+    "path": "/doo/server/api/comments.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "发表评论（需登录）",
+    "paramsText": "[{\"name\": \"content_id\", \"required\": 1}, {\"name\": \"content\", \"required\": 1}, {\"name\": \"parent_id\", \"required\": 0, \"desc\": \"回复某评论\"}]",
+    "example": "{\"message\":\"评论成功\",\"code\":200,\"data\":{\"id\":99}}",
+    "group": "社交"
+  },
+  {
+    "path": "/doo/server/api/report.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "举报内容（需登录）",
+    "paramsText": "[{\"name\": \"target_type\", \"required\": 1, \"desc\": \"content/comment/user\"}, {\"name\": \"target_id\", \"required\": 1}, {\"name\": \"reason\", \"required\": 1}, {\"name\": \"detail\", \"required\": 0}]",
+    "example": "{\"message\":\"举报成功\",\"code\":200}",
+    "group": "社交"
+  },
+  {
+    "path": "/doo/server/api/feedback.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "提交反馈（需登录）",
+    "paramsText": "[{\"name\": \"content\", \"required\": 1}, {\"name\": \"type\", \"required\": 0}, {\"name\": \"contact\", \"required\": 0}]",
+    "example": "{\"message\":\"提交成功\",\"code\":200,\"data\":{\"id\":1}}",
+    "group": "社交"
+  },
+  {
+    "path": "/doo/server/api/upload.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "通用文件上传（multipart，字段 file）",
+    "paramsText": "[{\"name\": \"file\", \"required\": 1, \"desc\": \"multipart文件\"}]",
+    "example": "{\"message\":\"上传成功\",\"code\":200,\"data\":{\"url\":\"...\",\"file_id\":1}}",
+    "group": "上传"
+  },
+  {
+    "path": "/doo/server/api/upload_article.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "发布文章（需登录）",
+    "paramsText": "[{\"name\": \"title\", \"required\": 1}, {\"name\": \"content\", \"required\": 1}, {\"name\": \"author\", \"required\": 1}, {\"name\": \"user_id\", \"required\": 1}, {\"name\": \"tags\", \"required\": 0}, {\"name\": \"category\", \"required\": 0}]",
+    "example": "{\"message\":\"发布成功\",\"code\":201,\"data\":{\"id\":1}}",
+    "group": "上传"
+  },
+  {
+    "path": "/doo/server/api/upload_version.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "上传 APK 版本包（管理员，≤100MB，multipart）",
+    "paramsText": "[{\"name\": \"file\", \"required\": 1, \"desc\": \"APK文件\"}, {\"name\": \"version\", \"required\": 1}, {\"name\": \"description\", \"required\": 0}, {\"name\": \"update_type\", \"required\": 0}]",
+    "example": "{\"message\":\"上传成功\",\"code\":200}",
+    "group": "上传"
+  },
+  {
+    "path": "/doo/server/api/user_behavior.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "批量上报用户行为（需登录）",
+    "paramsText": "[{\"name\": \"type\", \"required\": 1, \"desc\": \"page_view/content_click/recommend_show/recommend_click/page_stay\"}, {\"name\": \"content_id\", \"required\": 0}, {\"name\": \"duration\", \"required\": 0}]",
+    "example": "{\"message\":\"已记录\",\"code\":200,\"data\":{\"recorded\":true}}",
+    "group": "行为"
+  },
+  {
+    "path": "/doo/server/api/recommend_images.php",
+    "methods": [
+      "GET"
+    ],
+    "desc": "图片智能推荐",
+    "paramsText": "[{\"name\": \"limit\", \"required\": 0}, {\"name\": \"offset\", \"required\": 0}]",
+    "example": "{\"message\":\"获取成功\",\"code\":200,\"data\":[{\"id\":1,\"url\":\"...\",\"algorithm\":\"hybrid\"}]}",
+    "group": "推荐"
+  },
+  {
+    "path": "/doo/server/api/api_version.php",
+    "methods": [
+      "GET"
+    ],
+    "desc": "当前生效 API 版本（公开，App启动调用）",
+    "paramsText": "[]",
+    "example": "{\"message\":\"成功\",\"code\":200,\"data\":{\"version\":\"v1\"}}",
+    "group": "系统"
+  }
+]

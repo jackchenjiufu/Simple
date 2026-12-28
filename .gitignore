@@ -9,8 +9,6 @@ vendor/
 .env
 *.ipa
 .hermes/
-server/
-admin-web/
 
 # 构建产物
 admin-vue-dist/
@@ -78,3 +76,20 @@ deploy_recommend_backend.js
 /app-landing/ds.ico
 /app-landing/gen_icon*.py
 /app-landing/extract_skel.py
+
+# ===== 2026-12-28 PHP 后端 server/ 与原生后台 admin-web/ 入仓 =====
+# 本地密钥配置（保留 .env.example）
+server/config/.env
+server/config/.env.*
+!server/config/.env.example
+# 运行时目录（保留目录说明与安全配置）
+server/uploads/*
+!server/uploads/.htaccess
+!server/uploads/README.md
+server/downloads/*
+!server/downloads/.gitkeep
+server/cache/
+server/logs/
+# 数据库导出/备份（含真实用户数据、密码哈希、访问日志）
+server/sql/doo-app.sql
+server/sql/ledger_backup_*.sql
