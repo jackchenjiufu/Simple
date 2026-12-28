@@ -5,7 +5,6 @@
  */
 require_once __DIR__ . '/Middleware.php';
 require_once __DIR__ . '/../config/Config.php';
-require_once __DIR__ . '/../api/log_helper.php';
 
 class LogMiddleware extends Middleware {
     /**
@@ -87,9 +86,20 @@ class LogMiddleware extends Middleware {
      * @return string 客户端 IP 地址
      */
     private function getClientIp() {
-        // 统一走 log_helper::getClientIp（REMOTE_ADDR 优先 + TRUSTED_PROXIES 白名单），
-        // 避免伪造 X-Forwarded-For 污染日志
-        return \getClientIp();
+        $ipKeys = ['HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP', 'HTTP_CLIENT_IP', 'REMOTE_ADDR'];
+        
+        foreach ($ipKeys as $key) {
+            if (isset($_SERVER[$key])) {
+                $ip = $_SERVER[$key];
+                // 处理多个 IP 地址的情况（例如通过代理）
+                if (strpos($ip, ',') !== false) {
+                    $ip = trim(explode(',', $ip)[0]);
+                }
+                return $ip;
+            }
+        }
+        
+        return 'unknown';
     }
     
     /**

@@ -15,11 +15,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     exit;
 }
 
-require_once __DIR__ . '/../config/Session.php';
-Session::start();
+if (session_status() === PHP_SESSION_NONE) session_start();
 
 require_once __DIR__ . '/../config/Database.php';
-require_once __DIR__ . '/../config/TokenAuth.php';
 
 $database = new Database();
 $pdo = $database->getConnection();
@@ -29,8 +27,10 @@ $userId = 0;
 $headers = function_exists('getallheaders') ? getallheaders() : array();
 $auth = isset($headers['Authorization']) ? $headers['Authorization'] : '';
 if (preg_match('/Bearer\s+(\S+)/i', $auth, $m)) {
-    $tokenUser = TokenAuth::findUserByToken($pdo, $m[1]);
-    if ($tokenUser) $userId = (int)$tokenUser['id'];
+    $stmt = $pdo->prepare("SELECT id FROM users WHERE auth_token = ? UNION ALL SELECT user_id AS id FROM user_tokens WHERE token = ? LIMIT 1");
+    $stmt->execute([$m[1], $m[1]]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    if ($row) $userId = (int)$row['id'];
 }
 if (!$userId && !empty($_SESSION['user_id'])) {
     $userId = (int)$_SESSION['user_id'];

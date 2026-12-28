@@ -62,26 +62,15 @@ if (!$user) {
     exit;
 }
 
-// 生成验证码（旧的同类型验证码会在 create_verification 内自动作废）
+// 生成验证码并发送邮件
 $code = create_verification((int) $user['id'], $email, 'password_reset');
-$hasMta = mail_backend_available();
-$devCode = Config::get('smtp.dev_code', false);
-
-// 无真实邮件后端且未开启开发模式 → fail closed（绝不把验证码写盘/回显）
-if (!$hasMta && !$devCode) {
-    $rateLimiter->recordAttempt('forgot_password');
-    http_response_code(503);
-    echo json_encode(["message" => "邮件服务未就绪，请稍后重试", "code" => 503], JSON_UNESCAPED_UNICODE);
-    exit;
-}
-
 $sent = send_password_reset_mail($email, $user['username'], $code);
 
 if ($sent) {
+    // 邮件发送成功（或 fallback），返回验证码方便开发调试
     $resp = ["message" => "验证码已发送到你的邮箱", "code" => 200];
-    // 仅显式开启 SMTP_DEV_CODE 且无真实邮件后端时，验证码随响应返回（仅限请求者自己的邮箱）
-    if (!$hasMta && $devCode) {
-        $resp['message'] = "开发模式 - 验证码：" . $code;
+    if ($devCode) {
+        $resp['message'] = "开发模式 - 验证码：" . $devCode;
     }
     echo json_encode($resp, JSON_UNESCAPED_UNICODE);
 } else {

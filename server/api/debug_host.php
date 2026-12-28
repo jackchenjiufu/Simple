@@ -1,0 +1,1 @@
+<?php header("Content-Type: application/json"); echo json_encode(["host"=>$_SERVER["HTTP_HOST"],"server_name"=>$_SERVER["SERVER_NAME"],"port"=>$_SERVER["SERVER_PORT"],"uri"=>$_SERVER["REQUEST_URI"]]);

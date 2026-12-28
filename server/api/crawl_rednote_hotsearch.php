@@ -24,8 +24,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 }
 
 // 管理员鉴权（手动触发热搜需要管理员权限）
-require_once __DIR__ . '/../config/Session.php';
-Session::start();
+if (session_status() === PHP_SESSION_NONE) session_start();
 require_once __DIR__ . '/admin_auth.php';
 checkAdminAuth();
 
@@ -226,7 +225,8 @@ function formatHotsearchData($hotsearchData) {
         );
     }
     require_once __DIR__ . '/../sql/article_writer.php';
-    return writeArticle('小红书', $items);
+    require_once __DIR__ . '/../sql/ai_article_writer.php';
+    return aiWriteHotArticle('小红书', $items);
 }
 
 /**

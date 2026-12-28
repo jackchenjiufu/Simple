@@ -29,10 +29,14 @@ try {
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     try {
         $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : 20;
-        $offset = isset($_GET['offset']) ? (int)$_GET['offset'] : 0;
+        if ($limit < 1) $limit = 20;
+        if ($limit > 50) $limit = 50;
+        $offset = isset($_GET['offset']) ? max(0, (int)$_GET['offset']) : 0;
         $category = isset($_GET['category']) ? trim($_GET['category']) : '';
+        $keyword = (isset($_GET['keyword']) && is_string($_GET['keyword'])) ? trim($_GET['keyword']) : '';
+        if ($keyword !== '') $keyword = mb_substr($keyword, 0, 50, 'UTF-8');
 
-        // 分类筛选：用 tags 第一个标签作为分类
+        // 分类筛选：用 tags 第一个标签作为分类；keyword（v1.0.4）按 title/excerpt/content LIKE 叠加
         $where = '';
         $bindings = [];
         if ($category !== '' && $category !== 'all') {
@@ -40,10 +44,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             $bindings[] = $category . ',%';
             $bindings[] = $category;
         }
+        if ($keyword !== '') {
+            $kwLike = '%' . str_replace(array('\\', '%', '_'), array('\\\\', '\\%', '\\_'), $keyword) . '%';
+            $where .= ($where === '' ? ' WHERE ' : ' AND ') . '(a.title LIKE ? OR a.excerpt LIKE ? OR a.content LIKE ?)';
+            $bindings[] = $kwLike;
+            $bindings[] = $kwLike;
+            $bindings[] = $kwLike;
+        }
 
-        // 缓存 key：分类（空或 all 统一为 all）+ limit + offset，TTL 600 秒
+        // 缓存 key：分类（空或 all 统一为 all）+ limit + offset + keyword，TTL 600 秒
         $cacheCategory = ($category === '' || $category === 'all') ? 'all' : $category;
-        $cacheKey = 'articles:list:' . $cacheCategory . ':' . $limit . ':' . $offset;
+        $cacheKeyword = $keyword === '' ? 'all' : md5($keyword);
+        $cacheKey = 'articles:list:' . $cacheCategory . ':' . $limit . ':' . $offset . ':' . $cacheKeyword;
 
         // 一次缓存文章列表（level 处理后）+ 总数 + 分类统计；未命中时按原逻辑完整执行后回填
         $cached = Cache::remember($cacheKey, 600, function () use ($pdo, $where, $bindings, $limit, $offset, $category) {
@@ -81,11 +93,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             }
             unset($art);
 
-            // 获取总数
-            if ($category !== '' && $category !== 'all') {
-                $countSql = "SELECT COUNT(*) FROM articles WHERE (tags LIKE ? OR tags = ?)";
+            // 获取总数（与列表同一套 WHERE 条件：category + keyword）
+            if ($where !== '') {
+                $countSql = "SELECT COUNT(*) FROM articles a" . $where;
                 $countStmt = $pdo->prepare($countSql);
-                $countStmt->execute([$category . ',%', $category]);
+                $countStmt->execute($bindings);
             } else {
                 $countSql = "SELECT COUNT(*) FROM articles";
                 $countStmt = $pdo->prepare($countSql);

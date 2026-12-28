@@ -1,55 +1,97 @@
 <?php
-// 设置CORS头，允许跨域请求
-// 设置响应内容类型为JSON
-header("Content-Type: application/json; charset=UTF-8");
-header("Access-Control-Allow-Origin: *");
-header("Access-Control-Allow-Methods: GET, OPTIONS");
-header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With");
+/**
+ * 动态流接口
+ * 返回用户关注内容的时间线
+ * GET /api/feed.php?user_id=xxx&page=1&limit=10
+ */
 
-// 处理 OPTIONS 预检
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    http_response_code(204);
+require_once __DIR__ . '/../config/Database.php';
+require_once __DIR__ . '/../config/Config.php';
+
+header('Content-Type: application/json; charset=utf-8');
+
+// 获取请求参数
+$user_id = isset($_GET['user_id']) ? intval($_GET['user_id']) : 0;
+$page    = isset($_GET['page']) ? max(1, intval($_GET['page'])) : 1;
+$limit   = isset($_GET['limit']) ? min(50, max(1, intval($_GET['limit']))) : 10;
+$offset  = ($page - 1) * $limit;
+
+if ($user_id <= 0) {
+    echo json_encode(['code' => 400, 'message' => '缺少用户ID']);
     exit;
 }
 
-// 引入数据库连接类
-include_once __DIR__ . '/../config/Database.php';
-
 try {
-    // 创建数据库实例
-    $database = new Database();
-    // 获取数据库连接
-    $db = $database->getConnection();
+    $db = new Database();
+    $db = $db->getConnection();
 
-    // 准备SQL查询语句，查询视频信息，关联用户表获取作者信息，按ID降序排列，限制20条
-    $query = "SELECT v.id, v.title, v.description, v.video_url, v.cover_url as cover, v.views, v.created_at, u.username as author 
-              FROM videos v 
-              LEFT JOIN users u ON v.user_id = u.id 
-              ORDER BY v.id DESC 
-              LIMIT 20";
-    // 预处理SQL语句
-    $stmt = $db->prepare($query);
-    // 执行查询
-    $stmt->execute();
-    // 获取所有结果
-    $result = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    // 获取用户关注列表
+    $stmt = $db->prepare("SELECT following_id FROM follows WHERE follower_id = ?");
+    $stmt->execute([$user_id]);
+    $following = $stmt->fetchAll(PDO::FETCH_COLUMN);
 
-    // 遍历结果，格式化播放量
-    foreach ($result as &$item) {
-        // 将播放量格式化为"X次播放"
-        $item['views'] = $item['views'] . '次播放';
+    if (empty($following)) {
+        echo json_encode([
+            'code' => 200,
+            'message' => '成功',
+            'data' => [
+                'items' => [],
+                'total' => 0,
+                'page'  => $page,
+                'limit' => $limit,
+                'has_more' => false
+            ]
+        ]);
+        exit;
     }
 
-    // 返回200成功状态码
-    http_response_code(200);
-    // 返回JSON响应
-    echo json_encode(array("message" => "获取成功", "code" => 200, "data" => $result), JSON_UNESCAPED_UNICODE);
+    // 构建占位符
+    $placeholders = implode(',', array_fill(0, count($following), '?'));
+
+    // 查询关注者的内容（来自 content 表，修复：原代码错误地查询了已删除的 videos 表）
+    $sql = "SELECT c.id, c.user_id, c.title, c.content, c.image_url, c.video_url, c.likes, c.comments, c.created_at,
+                   u.username, u.avatar
+            FROM content c
+            LEFT JOIN users u ON c.user_id = u.id
+            WHERE c.user_id IN ($placeholders) AND c.status IN ('published', 'draft')
+            ORDER BY c.created_at DESC
+            LIMIT ? OFFSET ?";
+
+    $params = array_merge($following, [$limit, $offset]);
+    $stmt = $db->prepare($sql);
+    $stmt->execute($params);
+    $items = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    // 格式化输出
+    foreach ($items as &$item) {
+        $item['image_url'] = $item['image_url'] ?? '';
+        $item['video_url'] = $item['video_url'] ?? '';
+        $item['created_at'] = date('Y-m-d H:i:s', strtotime($item['created_at']));
+    }
+    unset($item);
+
+    // 获取总数
+    $countSql = "SELECT COUNT(*) FROM content c
+                 WHERE c.user_id IN ($placeholders) AND c.status = 1";
+    $stmt = $db->prepare($countSql);
+    $stmt->execute($following);
+    $total = intval($stmt->fetchColumn());
+
+    echo json_encode([
+        'code' => 200,
+        'message' => '成功',
+        'data' => [
+            'items' => $items,
+            'total' => $total,
+            'page'  => $page,
+            'limit' => $limit,
+            'has_more' => ($offset + $limit) < $total
+        ]
+    ], JSON_UNESCAPED_UNICODE);
 
 } catch (Exception $e) {
-    // 捕获异常
-    // 返回500错误状态码
-    http_response_code(500);
-    // 返回错误信息
-    echo json_encode(array("message" => "获取失败", "code" => 500, "error" => $e->getMessage()), JSON_UNESCAPED_UNICODE);
+    echo json_encode([
+        'code' => 500,
+        'message' => '服务器内部错误'
+    ]);
 }
-?>

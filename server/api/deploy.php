@@ -7,20 +7,13 @@
  * 不写版本管理、不留垃圾记录
  */
 
-// 部署 token：必须通过环境变量 DEPLOY_TOKEN 显式配置。
-// 未配置时直接拒绝部署（不再使用公开的弱默认值，防止任意写入服务端文件）。
-$deployToken = getenv('DEPLOY_TOKEN');
-if ($deployToken === false || $deployToken === '') {
-    http_response_code(503);
-    echo json_encode(['code' => 503, 'message' => '部署服务未配置（DEPLOY_TOKEN env）']);
-    exit;
-}
-define('DEPLOY_TOKEN', $deployToken);
+// 安全 token（请修改为随机字符串）
+define('DEPLOY_TOKEN', getenv('DEPLOY_TOKEN') ?: 'doo_deploy_2024');
 
 // 允许写入的目录
 $allowedDirs = [
-    '/www/wwwroot/YOUR_SERVER_IP_7070/doo/server/',
-    '/www/wwwroot/YOUR_SERVER_IP_7070/doo/admin-web/',
+    '/www/wwwroot/139.196.185.197_7070/doo/server/',
+    '/www/wwwroot/139.196.185.197_7070/doo/admin-vue/',
 ];
 
 header('Content-Type: application/json; charset=UTF-8');

@@ -1,0 +1,1 @@
+INSERT IGNORE INTO `app_versions` (`version`, `description`, `force_update`, `created_at`) VALUES ("2.0.1", "\u66f4\u65b0\u68c0\u67e5\u903b\u8f91\u4f18\u5316 + APK\u652f\u6301", 0, NOW())

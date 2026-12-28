@@ -21,7 +21,7 @@ $TAGS = [
     '头条' => ['toutiao_editor',  'https://60s.viki.moe/v2/toutiao',   'viki'],
     '知乎' => ['zhihu_editor',    'https://60s.viki.moe/v2/zhihu',     'viki'],
     '小红书' => ['rednote_editor', 'https://60s.viki.moe/v2/rednote',  'viki'],
-    '国际新闻' => ['intl_editor', 'http://YOUR_NEWS_SERVER_IP/intl_news.json','intl'],
+    '国际新闻' => ['intl_editor', 'http://47.74.27.197/intl_news.json','intl'],
     'HackerNews' => ['hn_editor', 'https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=20', 'hn'],
 ];
 $EDITOR_IDS = [46, 47, 48, 49, 50, 51, 52, 53, 54, 55, $OP_ID];

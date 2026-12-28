@@ -8,8 +8,7 @@
 header('Content-Type: application/json; charset=utf-8');
 
 // 认证
-require_once __DIR__ . '/../config/Session.php';
-Session::start();
+if (session_status() === PHP_SESSION_NONE) session_start();
 require_once __DIR__ . '/admin_auth.php';
 checkAdminAuth();
 
@@ -33,14 +32,36 @@ switch ($method) {
                         'size' => filesize($path),
                         'size_mb' => round(filesize($path) / 1024 / 1024, 2),
                         'mtime' => date('Y-m-d H:i:s', filemtime($path)),
-                        'url' => self_download_url($name)
+                        'url' => '/doo/server/downloads/' . $name
                     ];
                 }
             }
         }
         // 按时间降序
         usort($files, fn($a, $b) => strcmp($b['mtime'], $a['mtime']));
-        echo json_encode(['code' => 200, 'message' => '获取成功', 'data' => $files], JSON_UNESCAPED_UNICODE);
+        // 安装统计（用户静默热更新成功/失败情况）
+        $stats = ['total' => 0, 'ok' => 0, 'fail' => 0, 'devices' => 0, 'per_wgt' => [], 'recent' => []];
+        try {
+            $db = (new Database())->getConnection();
+            $r = $db->query("SELECT COUNT(*) c, SUM(status='ok') ok, SUM(status='fail') fail, COUNT(DISTINCT device_id) devices FROM wgt_installs")->fetch(PDO::FETCH_ASSOC);
+            $stats['total'] = (int)$r['c'];
+            $stats['ok'] = (int)$r['ok'];
+            $stats['fail'] = (int)$r['fail'];
+            $stats['devices'] = (int)$r['devices'];
+            // 按 wgt 包分组统计
+            $perWgt = $db->query(
+                "SELECT wgt_name, COUNT(*) total, SUM(status='ok') ok, SUM(status='fail') fail, COUNT(DISTINCT device_id) devices
+                 FROM wgt_installs GROUP BY wgt_name ORDER BY MAX(id) DESC LIMIT 10"
+            )->fetchAll(PDO::FETCH_ASSOC);
+            $stats['per_wgt'] = $perWgt;
+            // 最近记录（含失败原因、系统版本、App版本）
+            $recent = $db->query(
+                "SELECT id, device_id, wgt_name, status, version, model, sys_version, message, created_at
+                 FROM wgt_installs ORDER BY id DESC LIMIT 20"
+            )->fetchAll(PDO::FETCH_ASSOC);
+            $stats['recent'] = $recent;
+        } catch (Exception $e) {}
+        echo json_encode(['code' => 200, 'message' => '获取成功', 'data' => $files, 'stats' => $stats], JSON_UNESCAPED_UNICODE);
         exit;
 
     case 'POST':
@@ -70,6 +91,14 @@ switch ($method) {
 
         $destPath = $uploadDir . $file['name'];
         if (move_uploaded_file($file['tmp_name'], $destPath)) {
+            // 写 wgt 追踪记录（热更新自动生效；不参与版本控制与更新日志）
+            try {
+                $db = (new Database())->getConnection();
+                $ver = '1.0.0';
+                if (preg_match('/v(\d+\.\d+\.\d+)/', $file['name'], $m)) $ver = $m[1];
+                $stmt = $db->prepare("INSERT INTO app_versions (version, description, update_type, download_url) VALUES (?, 'WGT 热更新', 'wgt', ?)");
+                $stmt->execute([$ver, $file['name']]);
+            } catch (Exception $e) {}
             echo json_encode([
                 'code' => 200,
                 'message' => '上传成功',
@@ -77,7 +106,7 @@ switch ($method) {
                     'name' => $file['name'],
                     'size' => filesize($destPath),
                     'size_mb' => round(filesize($destPath) / 1024 / 1024, 2),
-                    'url' => self_download_url($file['name'])
+                    'url' => '/doo/server/downloads/' . $file['name']
                 ]
             ], JSON_UNESCAPED_UNICODE);
         } else {
@@ -108,15 +137,4 @@ switch ($method) {
     default:
         http_response_code(405);
         echo json_encode(['code' => 405, 'message' => '方法不允许']);
-}
-
-/**
- * 生成下载 URL（站点前缀从请求 URI 动态推导，兼容任意部署路径）
- */
-function self_download_url($name) {
-    $sitePrefix = '/doo';
-    if (preg_match('#^(.*?)/server/api/wgt_manager(?:.php)?#', (string)($_SERVER['REQUEST_URI'] ?? ''), $m) && trim($m[1], '/') !== '') {
-        $sitePrefix = rtrim($m[1], '/');
-    }
-    return $sitePrefix . '/server/downloads/' . $name;
 }

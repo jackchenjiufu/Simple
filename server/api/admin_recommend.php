@@ -7,8 +7,7 @@
  * GET  action=groups    → 相似图片组（算法 pHash 分类识别结果 + 组内两两相似度）
  * POST action=toggle    → 切换内容推荐状态（content.recommended 0/1）
  */
-require_once __DIR__ . '/../config/Session.php';
-Session::start();
+if (session_status() === PHP_SESSION_NONE) session_start();
 header("Content-Type: application/json; charset=UTF-8");
 header("Access-Control-Allow-Methods: GET, POST, OPTIONS");
 header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With");
@@ -81,7 +80,7 @@ try {
 
     } elseif ($action === 'save_algo_config' && $method === 'POST') {
         // ── 推荐算法参数保存（POST）──
-        $fields = array('w_cb', 'w_cf', 'w_itemcf', 'w_hot', 'total_need', 'decay_days', 'w_click', 'w_stay_max', 'w_view', 'explore_cold', 'explore_grow', 'explore_mature', 'fresh_days', 'fresh_boost');
+        $fields = array('w_cb', 'w_cf', 'w_itemcf', 'w_hot', 'total_need', 'decay_days', 'w_click', 'w_stay_max', 'w_view', 'explore_cold', 'explore_grow', 'explore_mature');
         $saved = 0;
         foreach ($fields as $f) {
             if (!isset($input[$f])) continue;
@@ -342,9 +341,8 @@ try {
         $stayCnt = (int)$db->query("SELECT COUNT(*) FROM user_behaviors WHERE type = 'page_stay'")->fetchColumn();
         $recViewCnt = (int)$db->query("SELECT COUNT(*) FROM user_behaviors WHERE type = 'rec_view'")->fetchColumn();
         $users = (int)$db->query("SELECT COUNT(DISTINCT user_id) FROM user_behaviors")->fetchColumn();
-        // CTR：内容点击 / 推荐曝光（优先 rec_view；无曝光上报时退回 page_view；两者不相加，避免重复计数）
-        $ctrBasis = $recViewCnt > 0 ? 'rec_view' : 'page_view';
-        $denom = $recViewCnt > 0 ? $recViewCnt : $viewCnt;
+        // CTR 近似：内容点击 / 页面浏览曝光（推荐曝光 rec_view 不足时用 page_view）
+        $denom = $viewCnt + $recViewCnt;
         $ctr = $denom > 0 ? round($clickCnt / $denom * 100, 2) : 0;
         // 热门 TOP10
         $hot = $db->query("SELECT c.id, c.title, c.image_url, c.recommended,
@@ -361,8 +359,6 @@ try {
                     'weights' => sprintf('CB %.2f + UserCF %.2f + ItemCF %.2f + Hot %.2f', $algo['w_cb'], $algo['w_cf'], $algo['w_itemcf'], $algo['w_hot']),
                     'behavior_weights' => sprintf('click %s / stay(时长/60 上限%s) / view %s', (int)$algo['w_click'], (int)$algo['w_stay_max'], (int)$algo['w_view']),
                     'decay_days' => (float)$algo['decay_days'],
-                    'freshness' => sprintf('近 %d 天新内容加权 +%.0f%%（随天数线性衰减）', (int)$algo['fresh_days'], $algo['fresh_boost'] * 100),
-                    'diversity' => '类别配额探索（exploit/explore 平衡）+ 视觉同源去重（每组只推 1 条）',
                     'mmr_limit' => 4,
                     'visual' => 'pHash 粗分组 + SIFT RANSAC 复核,同源图去重/偏好泛化',
                     'explore' => sprintf('探索比例按行为量动态调整: 冷启动 %.0f%% / 成长 %.0f%% / 成熟 %.0f%%,偏好类别按画像权重分配配额', $algo['explore_cold'] * 100, $algo['explore_grow'] * 100, $algo['explore_mature'] * 100)
@@ -377,7 +373,6 @@ try {
                 'behavior_count' => $clickCnt + $viewCnt + $stayCnt + $recViewCnt,
                 'behavior_users' => $users,
                 'ctr' => $ctr,
-                'ctr_basis' => $ctrBasis,
                 'hot_top' => $hot
             )
         ), JSON_UNESCAPED_UNICODE);
@@ -409,27 +404,17 @@ function algoSettingsAdmin($db): array
         'total_need' => 50, 'decay_days' => 30,
         'w_click' => 10, 'w_stay_max' => 5, 'w_view' => 1,
         'explore_cold' => 0.5, 'explore_grow' => 0.35, 'explore_mature' => 0.2,
-        'fresh_days' => 7, 'fresh_boost' => 0.15,
     );
     try {
-        $st = $db->prepare("SELECT skey, svalue FROM api_settings WHERE skey LIKE 'algo_%' OR skey LIKE 'recommend_%'");
+        $st = $db->prepare("SELECT skey, svalue FROM api_settings WHERE skey LIKE 'algo_%'");
         $st->execute();
-        $rows = $st->fetchAll(PDO::FETCH_ASSOC);
         $out = $defaults;
-        // 与 recommend_images.php 的 algoSettings 保持同一优先级：旧键 recommend_* 先读，algo_* 后读生效
-        foreach (array(0, 1) as $pass) {
-            foreach ($rows as $r) {
-                $k = (string)$r['skey'];
-                $isNew = (strpos($k, 'algo_') === 0);
-                $isOld = (!$isNew && strpos($k, 'recommend_') === 0);
-                if ($pass === 0 && !$isOld) continue;
-                if ($pass === 1 && !$isNew) continue;
-                $k = $isNew ? substr($k, 5) : substr($k, 10); // algo_w_cb / recommend_w_cb → w_cb
-                if (!array_key_exists($k, $defaults)) continue;
-                $v = trim((string)$r['svalue']);
-                if ($v === '') continue;
-                $out[$k] = is_float($defaults[$k]) || is_int($defaults[$k]) ? (float)$v : $v;
-            }
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $k = substr($r['skey'], 5); // algo_w_cb → w_cb
+            if (!array_key_exists($k, $defaults)) continue;
+            $v = trim($r['svalue']);
+            if ($v === '') continue;
+            $out[$k] = is_float($defaults[$k]) || is_int($defaults[$k]) ? (float)$v : $v;
         }
         return $out;
     } catch (Exception $e) {

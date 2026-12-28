@@ -33,6 +33,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 
 // 引入数据库连接类
 include_once __DIR__ . '/../config/Database.php';
+// 来源展示映射 + content 条目格式化（PRD v0.6 §6.4）
+require_once __DIR__ . '/source_name_helper.php';
+
+/**
+ * 解析当前登录用户（Bearer 优先，其次 Session）
+ * @return int 用户ID，未登录返回 0
+ */
+if (!function_exists('contentAuthUser')) {
+    function contentAuthUser($db) {
+        $auth = '';
+        if (isset($_SERVER['HTTP_AUTHORIZATION'])) $auth = $_SERVER['HTTP_AUTHORIZATION'];
+        elseif (function_exists('getallheaders')) {
+            $headers = getallheaders();
+            if (isset($headers['Authorization'])) $auth = $headers['Authorization'];
+        }
+        if (preg_match('/Bearer\s+(\S+)/i', (string)$auth, $m)) {
+            $stmt = $db->prepare("SELECT id FROM users WHERE auth_token = ? UNION ALL SELECT user_id AS id FROM user_tokens WHERE token = ? LIMIT 1");
+            $stmt->execute(array($m[1], $m[1]));
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if ($row) return (int)$row['id'];
+        }
+        if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
+            @session_start();
+        }
+        return !empty($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : 0;
+    }
+}
 
 try {
     /**
@@ -119,6 +146,7 @@ try {
                 $content = $stmt->fetch(PDO::FETCH_ASSOC);
                 
                 if ($content) {
+                    $content = contentFormatItem($content, $db);
                     http_response_code(200);
                     echo json_encode(array(
                         "message" => "获取内容成功",
@@ -134,21 +162,49 @@ try {
                 }
             } else {
                 // 获取内容列表
-                $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : 20;
-                $offset = isset($_GET['offset']) ? (int)$_GET['offset'] : 0;
+                // sort=simple：首页两层排序（置顶 → 最新）；不传保持旧行为；其他值 400
+                $sort = isset($_GET['sort']) ? $_GET['sort'] : '';
+                if ($sort !== '' && $sort !== 'simple') {
+                    http_response_code(400);
+                    echo json_encode(array("message" => "sort 参数无效", "code" => 400), JSON_UNESCAPED_UNICODE);
+                    exit;
+                }
                 $status = isset($_GET['status']) ? $_GET['status'] : 'published';
-                
+                // 分页：新参数 page/page_size 优先；否则沿用旧 limit/offset
+                if (isset($_GET['page']) || isset($_GET['page_size'])) {
+                    $page = isset($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
+                    $pageSize = isset($_GET['page_size']) ? (int)$_GET['page_size'] : 20;
+                    $pageSize = max(1, min(100, $pageSize));
+                    $limit = $pageSize;
+                    $offset = ($page - 1) * $pageSize;
+                } else {
+                    $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : 20;
+                    $offset = isset($_GET['offset']) ? (int)$_GET['offset'] : 0;
+                    if ($limit < 1) $limit = 20;
+                    if ($limit > 100) $limit = 100;
+                    if ($offset < 0) $offset = 0;
+                    $pageSize = $limit;
+                    $page = (int)floor($offset / max(1, $limit)) + 1;
+                }
+                $orderBy = ($sort === 'simple') ? "c.is_pinned DESC, c.created_at DESC" : "c.created_at DESC";
+
                 // 关联查询users表，获取真实的用户名
-                $sql = "SELECT c.*, u.username AS author FROM content c LEFT JOIN users u ON c.user_id = u.id WHERE c.status = ? ORDER BY c.created_at DESC LIMIT ? OFFSET ?";
+                $sql = "SELECT c.*, u.username AS author FROM content c LEFT JOIN users u ON c.user_id = u.id WHERE c.status = ? ORDER BY $orderBy LIMIT ? OFFSET ?";
                 $stmt = $db->prepare($sql);
-                $stmt->execute(array($status, $limit, $offset));
+                $stmt->bindValue(1, $status);
+                $stmt->bindValue(2, $limit, PDO::PARAM_INT);
+                $stmt->bindValue(3, $offset, PDO::PARAM_INT);
+                $stmt->execute();
                 $contents = $stmt->fetchAll(PDO::FETCH_ASSOC);
+                foreach ($contents as $i => $row) {
+                    $contents[$i] = contentFormatItem($row, $db);
+                }
                 
                 // 获取总数
                 $countSql = "SELECT COUNT(*) FROM content WHERE status = ?";
                 $countStmt = $db->prepare($countSql);
                 $countStmt->execute(array($status));
-                $total = $countStmt->fetchColumn();
+                $total = (int)$countStmt->fetchColumn();
                 
                 http_response_code(200);
                 echo json_encode(array(
@@ -158,7 +214,10 @@ try {
                         "contents" => $contents,
                         "total" => $total,
                         "limit" => $limit,
-                        "offset" => $offset
+                        "offset" => $offset,
+                        "page" => $page,
+                        "page_size" => $pageSize,
+                        "has_more" => ($offset + $limit) < $total
                     )
                 ), JSON_UNESCAPED_UNICODE);
             }
@@ -194,7 +253,153 @@ try {
              * - status: 状态，默认published
              */
             $data = json_decode(file_get_contents('php://input'), true);
-            
+            if (!is_array($data)) $data = array();
+
+            // ===== 图文发帖 type=image（OpenAPI v1.0.0；不带 type 走下面旧逻辑）=====
+            if (isset($data['type']) && $data['type'] === 'image') {
+                $userId = contentAuthUser($db);
+                if ($userId <= 0) {
+                    http_response_code(401);
+                    echo json_encode(array("message" => "请先登录", "code" => 401), JSON_UNESCAPED_UNICODE);
+                    exit;
+                }
+
+                $title = isset($data['title']) && is_string($data['title']) ? trim($data['title']) : '';
+                $body = isset($data['content']) && is_string($data['content']) ? trim($data['content']) : '';
+                $rawImages = isset($data['images']) && is_array($data['images']) ? $data['images'] : array();
+                $images = array();
+                foreach ($rawImages as $u) {
+                    if (is_string($u) && trim($u) !== '') $images[] = trim($u);
+                }
+                $rawTags = isset($data['tags']) ? $data['tags'] : array();
+                $tagList = array();
+                if (is_string($rawTags)) {
+                    foreach (preg_split('/[,，]/u', $rawTags) as $t) {
+                        if (trim($t) !== '') $tagList[] = trim($t);
+                    }
+                } elseif (is_array($rawTags)) {
+                    foreach ($rawTags as $t) {
+                        if (is_string($t) && trim($t) !== '') $tagList[] = trim($t);
+                    }
+                }
+                $category = isset($data['category']) && is_string($data['category']) && trim($data['category']) !== ''
+                    ? trim($data['category']) : 'photography';
+
+                if (mb_strlen($title, 'UTF-8') > 40) {
+                    http_response_code(400);
+                    echo json_encode(array("message" => "标题最多40字", "code" => 400), JSON_UNESCAPED_UNICODE);
+                    exit;
+                }
+                $bodyLen = mb_strlen($body, 'UTF-8');
+                if ($bodyLen < 1 || $bodyLen > 1000) {
+                    http_response_code(400);
+                    echo json_encode(array("message" => "内容需1-1000字", "code" => 400), JSON_UNESCAPED_UNICODE);
+                    exit;
+                }
+                if (count($images) > 9) {
+                    http_response_code(400);
+                    echo json_encode(array("message" => "图片最多9张", "code" => 400), JSON_UNESCAPED_UNICODE);
+                    exit;
+                }
+                if (count($tagList) > 3) {
+                    http_response_code(400);
+                    echo json_encode(array("message" => "标签最多3个", "code" => 400), JSON_UNESCAPED_UNICODE);
+                    exit;
+                }
+
+                $imagesJson = json_encode(array_values($images), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                $tagsStr = implode(',', array_slice($tagList, 0, 3));
+                $insertSql = "INSERT INTO content (user_id, title, content, image_url, images, video_url, tags, category, status, source) VALUES (?, ?, ?, ?, ?, '', ?, ?, 'published', 'doo')";
+                $insertStmt = $db->prepare($insertSql);
+                $insertStmt->execute(array($userId, $title, $body, isset($images[0]) ? $images[0] : '', $imagesJson, $tagsStr, $category));
+                $newId = $db->lastInsertId();
+
+                $getStmt = $db->prepare("SELECT c.*, u.username AS author FROM content c LEFT JOIN users u ON c.user_id = u.id WHERE c.id = ?");
+                $getStmt->execute(array($newId));
+                $created = contentFormatItem($getStmt->fetch(PDO::FETCH_ASSOC), $db);
+
+                http_response_code(201);
+                echo json_encode(array(
+                    "message" => "发布成功",
+                    "code" => 201,
+                    "data" => $created
+                ), JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+
+            // ===== 视频发帖 type=video（OpenAPI v1.0.4；不带 type 走下面旧逻辑）=====
+            if (isset($data['type']) && $data['type'] === 'video') {
+                $userId = contentAuthUser($db);
+                if ($userId <= 0) {
+                    http_response_code(401);
+                    echo json_encode(array("message" => "请先登录", "code" => 401), JSON_UNESCAPED_UNICODE);
+                    exit;
+                }
+
+                $title = isset($data['title']) && is_string($data['title']) ? trim($data['title']) : '';
+                $body = isset($data['content']) && is_string($data['content']) ? trim($data['content']) : '';
+                $videoUrl = isset($data['video_url']) && is_string($data['video_url']) ? trim($data['video_url']) : '';
+                $coverUrl = isset($data['image_url']) && is_string($data['image_url']) ? trim($data['image_url']) : '';
+                $rawTags = isset($data['tags']) ? $data['tags'] : array();
+                $tagList = array();
+                if (is_string($rawTags)) {
+                    foreach (preg_split('/[,，]/u', $rawTags) as $t) {
+                        if (trim($t) !== '') $tagList[] = trim($t);
+                    }
+                } elseif (is_array($rawTags)) {
+                    foreach ($rawTags as $t) {
+                        if (is_string($t) && trim($t) !== '') $tagList[] = trim($t);
+                    }
+                }
+                $category = isset($data['category']) && is_string($data['category']) && trim($data['category']) !== ''
+                    ? trim($data['category']) : 'photography';
+
+                if ($videoUrl === '') {
+                    http_response_code(400);
+                    echo json_encode(array("message" => "缺少视频地址", "code" => 400), JSON_UNESCAPED_UNICODE);
+                    exit;
+                }
+                if (mb_strlen($videoUrl, 'UTF-8') > 255 || mb_strlen($coverUrl, 'UTF-8') > 255) {
+                    http_response_code(400);
+                    echo json_encode(array("message" => "地址过长", "code" => 400), JSON_UNESCAPED_UNICODE);
+                    exit;
+                }
+                if (mb_strlen($title, 'UTF-8') > 40) {
+                    http_response_code(400);
+                    echo json_encode(array("message" => "标题最多40字", "code" => 400), JSON_UNESCAPED_UNICODE);
+                    exit;
+                }
+                $bodyLen = mb_strlen($body, 'UTF-8');
+                if ($bodyLen > 1000) {
+                    http_response_code(400);
+                    echo json_encode(array("message" => "内容最多1000字", "code" => 400), JSON_UNESCAPED_UNICODE);
+                    exit;
+                }
+                if (count($tagList) > 3) {
+                    http_response_code(400);
+                    echo json_encode(array("message" => "标签最多3个", "code" => 400), JSON_UNESCAPED_UNICODE);
+                    exit;
+                }
+
+                $tagsStr = implode(',', array_slice($tagList, 0, 3));
+                $insertSql = "INSERT INTO content (user_id, title, content, image_url, images, video_url, tags, category, status, source) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, 'published', 'doo')";
+                $insertStmt = $db->prepare($insertSql);
+                $insertStmt->execute(array($userId, $title, $body, $coverUrl, $videoUrl, $tagsStr, $category));
+                $newId = $db->lastInsertId();
+
+                $getStmt = $db->prepare("SELECT c.*, u.username AS author FROM content c LEFT JOIN users u ON c.user_id = u.id WHERE c.id = ?");
+                $getStmt->execute(array($newId));
+                $created = contentFormatItem($getStmt->fetch(PDO::FETCH_ASSOC), $db);
+
+                http_response_code(201);
+                echo json_encode(array(
+                    "message" => "发布成功",
+                    "code" => 201,
+                    "data" => $created
+                ), JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+
             if (!isset($data['title']) || !isset($data['user_id'])) {
                 throw new Exception('缺少必要的参数');
             }

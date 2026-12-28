@@ -38,48 +38,23 @@ function logAction($db, $user_id, $type, $action, $message, $ip_address) {
 
 /**
  * 获取客户端IP地址
- *
- * 安全策略：
- *  - 默认只信任 REMOTE_ADDR（TCP 连接真实对端），忽略 X-Forwarded-For / Client-IP，
- *    防止攻击者伪造转发头绕过频率限制或污染日志。
- *  - 仅当部署在反向代理之后，且在 .env 中显式配置 TRUSTED_PROXIES（IP 白名单，逗号分隔）
- *    时，才信任来自白名单代理的 X-Forwarded-For（取第一个值）。
- *
+ * 
  * @return string 客户端IP地址
  */
 function getClientIp() {
-    // 读取可信代理配置（Config 已加载时优先，否则读进程环境变量）
-    $trusted = [];
-    if (class_exists('Config')) {
-        $trusted = (array)Config::get('security.trusted_proxies', []);
+    $ip = '127.0.0.1';
+    
+    if (isset($_SERVER['HTTP_CLIENT_IP']) && $_SERVER['HTTP_CLIENT_IP']) {
+        $ip = $_SERVER['HTTP_CLIENT_IP'];
+    } elseif (isset($_SERVER['HTTP_X_FORWARDED_FOR']) && $_SERVER['HTTP_X_FORWARDED_FOR']) {
+        $ip = $_SERVER['HTTP_X_FORWARDED_FOR'];
+    } elseif (isset($_SERVER['REMOTE_ADDR']) && $_SERVER['REMOTE_ADDR']) {
+        $ip = $_SERVER['REMOTE_ADDR'];
     }
-    if (empty($trusted)) {
-        $raw = (string)getenv('TRUSTED_PROXIES');
-        if ($raw !== '') {
-            $trusted = array_map('trim', explode(',', $raw));
-        }
-    }
-    $trusted = array_values(array_filter($trusted, function ($ip) {
-        return filter_var($ip, FILTER_VALIDATE_IP) !== false;
-    }));
-
-    $remote = isset($_SERVER['REMOTE_ADDR']) ? trim((string)$_SERVER['REMOTE_ADDR']) : '';
-    if ($remote !== '' && filter_var($remote, FILTER_VALIDATE_IP) !== false) {
-        // 直连（无可信代理）：直接返回真实对端
-        if (empty($trusted) || !in_array($remote, $trusted, true)) {
-            return $remote;
-        }
-        // 反向代理：仅信任第一个 X-Forwarded-For
-        $xff = isset($_SERVER['HTTP_X_FORWARDED_FOR']) ? trim((string)$_SERVER['HTTP_X_FORWARDED_FOR']) : '';
-        if ($xff !== '') {
-            $first = trim(explode(',', $xff)[0]);
-            if ($first !== '' && filter_var($first, FILTER_VALIDATE_IP) !== false) {
-                return $first;
-            }
-        }
-        return $remote; // 代理未携带 XFF 时退回到代理自身地址
-    }
-
-    return '127.0.0.1';
+    
+    // 处理多个IP地址的情况
+    $ip = explode(',', $ip)[0];
+    
+    return trim($ip);
 }
 ?>

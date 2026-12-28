@@ -1,27 +1,15 @@
 <?php
-/**
- * v2/get_carousels.php — 轮播图列表（v2 真实实现）
- *
- * 与 v1 的差异：
- *  - 独立实现（不再转发 v1），保留 link_type/link_id/link_url 与图片 URL 规范化
- *  - 响应多 is_active 字段；数值字段归一为 int
- *  - 支持 limit/offset/page/page_size（默认不传 = 返回全部启用轮播，与 v1 一致），返回顶层 pagination
- *  - 缓存 key carousels:v2:list（TTL 600s，仍受后台 carousels:* 失效覆盖）
- *  - 异常不回传内部信息
- */
-require_once __DIR__ . '/../../config/ApiV2.php';
-require_once __DIR__ . '/../../config/Cache.php';
+// 设置CORS头，允许跨域请求
+// 设置响应内容类型为JSON
+header("Content-Type: application/json; charset=UTF-8");
 
-ApiV2::boot();
-
-if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
-    if (!headers_sent()) header('Allow: GET, OPTIONS');
-    ApiV2::fail(405, '不支持的请求方法');
-    exit;
-}
+// 引入数据库连接类
+include_once __DIR__ . '/../config/Database.php';
+// 引入缓存类（Redis 不可用时自动静默降级，不影响业务）
+require_once __DIR__ . '/../config/Cache.php';
 
 /** 轮播图片 URL 规范化：修复 /doo//doo 双斜杠；补全协议（// 开头） */
-function v2_normalize_carousel_image($url) {
+function normalizeCarouselImage($url) {
     $url = trim((string)$url);
     if ($url === '') return $url;
     // 协议相对 // 开头 → 补 https:
@@ -34,49 +22,39 @@ function v2_normalize_carousel_image($url) {
 }
 
 try {
-    $db = ApiV2::db();
+    // 创建数据库实例
+    $database = new Database();
+    // 获取数据库连接
+    $db = $database->getConnection();
 
-    // 查询所有启用的轮播图：跳转字段 + 稳定排序（sort 相同按 id）
-    $rows = Cache::remember('carousels:v2:list', 600, function () use ($db) {
-        $query = "SELECT id, title, author, image_url, sort_order, is_active, link_type, link_id, link_url
-                  FROM carousels WHERE is_active = 1 ORDER BY sort_order ASC, id ASC";
+    // 从缓存读取轮播图列表（600 秒），未命中时执行查询并回填缓存
+    $result = Cache::remember('carousels:list', 600, function () use ($db) {
+        // 查询所有启用的轮播图：跳转字段 + 稳定排序（sort 相同按 id）
+        $query = "SELECT id, title, author, image_url as image, sort_order as sort, link_type, link_id, link_url FROM carousels WHERE is_active = 1 ORDER BY sort_order ASC, id ASC";
         $stmt = $db->prepare($query);
         $stmt->execute();
-        $out = array();
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $linkType = (isset($row['link_type']) && $row['link_type'] !== null && $row['link_type'] !== '')
-                ? (string)$row['link_type'] : 'none';
-            $out[] = array(
-                'id' => (int)$row['id'],
-                'title' => (string)$row['title'],
-                'author' => (string)$row['author'],
-                'image' => v2_normalize_carousel_image($row['image_url']),
-                'sort' => (int)$row['sort_order'],
-                'link_type' => $linkType,
-                'link_id' => isset($row['link_id']) ? (int)$row['link_id'] : 0,
-                'link_url' => isset($row['link_url']) ? (string)$row['link_url'] : '',
-                'is_active' => isset($row['is_active']) ? (int)$row['is_active'] : 1,
-            );
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        // 图片 URL 规范化：修复 /doo//doo 双斜杠等路径问题
+        foreach ($rows as &$row) {
+            $row['image'] = normalizeCarouselImage($row['image']);
+            $row['link_type'] = isset($row['link_type']) ? $row['link_type'] : 'none';
+            $row['link_id'] = isset($row['link_id']) ? (int)$row['link_id'] : 0;
+            $row['link_url'] = isset($row['link_url']) ? $row['link_url'] : '';
         }
-        return $out;
+        unset($row);
+        return $rows;
     });
-    if (!is_array($rows)) $rows = array();
 
-    $total = count($rows);
-    $paging = ApiV2::parsePaging($_GET, 0, 100);
-    $limit = $paging['limit'];
-    $offset = $paging['offset'];
-    if ($limit > 0) {
-        $list = array_slice($rows, $offset, $limit);
-    } elseif ($offset > 0) {
-        $list = array_slice($rows, $offset);
-    } else {
-        $list = $rows;
-    }
-    $pagination = ApiV2::pagination($total, $limit, $offset);
+    // 返回200成功状态码
+    http_response_code(200);
+    // 返回JSON响应
+    echo json_encode(array("message" => "获取成功", "code" => 200, "data" => $result), JSON_UNESCAPED_UNICODE);
 
-    ApiV2::respond($list, '获取成功', 200, $pagination);
-} catch (Throwable $e) {
-    ApiV2::logError('get_carousels', $e);
-    ApiV2::fail(500, '获取失败');
+} catch (Exception $e) {
+    // 捕获异常
+    // 返回500错误状态码
+    http_response_code(500);
+    // 返回错误信息
+    echo json_encode(array("message" => "获取失败", "code" => 500, "error" => $e->getMessage()), JSON_UNESCAPED_UNICODE);
 }
+?>

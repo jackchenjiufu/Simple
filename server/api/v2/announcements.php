@@ -1,150 +1,154 @@
 <?php
-/**
- * v2/announcements.php - 公告（v2 真实实现）
- *
- * 读：POST action=get_announcements（兼容 v1 调用方）；也支持 GET 直接获取列表
- * 写：create_announcement / update_announcement / delete_announcement（admin_auth 权限 manage_announcements）
- *
- * 与 v1 的差异：
- *  - 读接口默认返回全部（兼容公告详情页按 id 查找），可选 limit/offset/page/page_size，返回顶层 pagination
- *  - 字段类型归一（id 为 int）；写接口做长度/必填/存在性校验
- *  - 异常不回传内部信息（v1 会带 error 字段）
- *  - 缓存 key announcements:v2:list（TTL 300s），写后 Cache::forget('announcements:*') 同时清理 v1/v2 缓存
- */
-require_once __DIR__ . '/../../config/ApiV2.php';
-require_once __DIR__ . '/../../config/Cache.php';
-
-ApiV2::boot();
-
-$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-if ($method !== 'GET' && $method !== 'POST') {
-    if (!headers_sent()) header('Allow: GET, POST, OPTIONS');
-    ApiV2::fail(405, '不支持的请求方法');
-    exit;
-}
-
-$input = ($method === 'POST') ? ApiV2::body() : array();
-$action = (isset($_GET['action']) && is_string($_GET['action'])) ? trim($_GET['action']) : '';
-if ($action === '' && isset($input['action']) && is_string($input['action'])) $action = trim($input['action']);
-if ($action === '') $action = 'get_announcements';
+require_once __DIR__ . '/cors_headers.php';
+require_once __DIR__ . '/../config/Cache.php';
+if (session_status() === PHP_SESSION_NONE) session_start();
+header("Content-Type: application/json; charset=UTF-8");
 
 try {
-    $db = ApiV2::db();
-
-    // ===== 读取公告列表 =====
-    if ($action === 'get_announcements') {
-        $all = Cache::remember('announcements:v2:list', 300, function () use ($db) {
-            $stmt = $db->prepare("SELECT id, title, content, created_at FROM announcements ORDER BY created_at DESC, id DESC");
-            $stmt->execute();
-            $rows = array();
-            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
-                $rows[] = array(
-                    'id' => (int)$r['id'],
-                    'title' => (string)$r['title'],
-                    'content' => (string)$r['content'],
-                    'created_at' => (string)$r['created_at'],
-                );
+    include_once __DIR__ . '/../config/Database.php';
+    $database = new Database();
+    $db = $database->getConnection();
+    
+    $method = $_SERVER['REQUEST_METHOD'];
+    
+    if ($method === 'POST') {
+        $input = json_decode(file_get_contents('php://input'), true);
+    } else {
+        $input = $_GET;
+    }
+    if (!is_array($input)) $input = array();
+    
+    if ($method === 'POST') {
+        $action = isset($input['action']) ? $input['action'] : '';
+        
+        if ($action === 'get_announcements') {
+            // v1：支持 only_active=1 只返回启用中的公告；输出 is_active/is_pinned/sort_order 供后台管理
+            $onlyActive = !empty($input['only_active']) && (string)$input['only_active'] === '1';
+            $cacheKey = $onlyActive ? 'announcements:list:active' : 'announcements:list';
+            $result = Cache::remember($cacheKey, 300, function () use ($db, $onlyActive) {
+                $where = $onlyActive ? " WHERE is_active = 1" : "";
+                $query = "SELECT id, title, content, created_at, updated_at, is_active, is_pinned, sort_order
+                          FROM announcements" . $where . "
+                          ORDER BY is_pinned DESC, sort_order DESC, created_at DESC";
+                $stmt = $db->prepare($query);
+                $stmt->execute();
+                return $stmt->fetchAll(PDO::FETCH_ASSOC);
+            });
+            
+            http_response_code(200);
+            echo json_encode(array(
+                "message" => "获取成功",
+                "code" => 200,
+                "data" => $result
+            ), JSON_UNESCAPED_UNICODE);
+        } elseif ($action === 'create_announcement') {
+            // 统一 RBAC 鉴权（Session / Token 双模式 + 权限校验）
+            require_once __DIR__ . '/admin_auth.php';
+            checkAdminAuth("manage_announcements");
+            $title = isset($input['title']) ? trim($input['title']) : '';
+            $content = isset($input['content']) ? trim($input['content']) : '';
+            
+            if (empty($title) || empty($content)) {
+                http_response_code(400);
+                echo json_encode(array(
+                    "message" => "标题和内容不能为空",
+                    "code" => 400
+                ), JSON_UNESCAPED_UNICODE);
+                exit;
             }
-            return $rows;
-        });
-        if (!is_array($all)) $all = array();
 
-        $paging = ApiV2::parsePaging($_GET, 0, 100);
-        $limit = $paging['limit'];
-        $offset = $paging['offset'];
-        $total = count($all);
-        if ($limit > 0) {
-            $items = array_slice($all, $offset, $limit);
-        } elseif ($offset > 0) {
-            $items = array_slice($all, $offset);
+            // v1：可选启用状态 / 置顶 / 排序（缺省 启用=1、置顶=0、排序=0，行为与旧版一致）
+            $isActive = isset($input['is_active']) ? ((int)$input['is_active'] ? 1 : 0) : 1;
+            $isPinned = isset($input['is_pinned']) ? ((int)$input['is_pinned'] ? 1 : 0) : 0;
+            $sortOrder = isset($input['sort_order']) ? (int)$input['sort_order'] : 0;
+            
+            $query = "INSERT INTO announcements (title, content, is_active, is_pinned, sort_order, created_at) VALUES (?, ?, ?, ?, ?, NOW())";
+            $stmt = $db->prepare($query);
+            $stmt->execute([$title, $content, $isActive, $isPinned, $sortOrder]);
+            Cache::forget('announcements:*');
+
+            http_response_code(201);
+            echo json_encode(array(
+                "message" => "创建成功",
+                "code" => 201
+            ), JSON_UNESCAPED_UNICODE);
+        } elseif ($action === 'update_announcement') {
+            // 编辑公告
+            require_once __DIR__ . '/admin_auth.php';
+            checkAdminAuth("manage_announcements");
+            $id = isset($input['id']) ? intval($input['id']) : 0;
+            $title = isset($input['title']) ? trim($input['title']) : '';
+            $content = isset($input['content']) ? trim($input['content']) : '';
+
+            if ($id <= 0 || empty($title) || empty($content)) {
+                http_response_code(400);
+                echo json_encode(array("message" => "标题和内容不能为空", "code" => 400));
+                exit;
+            }
+
+            // v1：可选更新 is_active / is_pinned / sort_order；未传的字段保持原值
+            $sets = array("title = ?", "content = ?");
+            $params = array($title, $content);
+            if (isset($input['is_active'])) {
+                $sets[] = "is_active = ?";
+                $params[] = (int)$input['is_active'] ? 1 : 0;
+            }
+            if (isset($input['is_pinned'])) {
+                $sets[] = "is_pinned = ?";
+                $params[] = (int)$input['is_pinned'] ? 1 : 0;
+            }
+            if (isset($input['sort_order'])) {
+                $sets[] = "sort_order = ?";
+                $params[] = (int)$input['sort_order'];
+            }
+            $params[] = $id;
+
+            $query = "UPDATE announcements SET " . implode(', ', $sets) . " WHERE id = ?";
+            $stmt = $db->prepare($query);
+            $stmt->execute($params);
+            Cache::forget('announcements:*');
+
+            http_response_code(200);
+            echo json_encode(array("message" => "更新成功", "code" => 200), JSON_UNESCAPED_UNICODE);
+        } elseif ($action === 'delete_announcement') {
+            // 统一 RBAC 鉴权（Session / Token 双模式 + 权限校验）
+            require_once __DIR__ . '/admin_auth.php';
+            checkAdminAuth("manage_announcements");
+            $id = isset($input['id']) ? intval($input['id']) : 0;
+            
+            if ($id <= 0) {
+                http_response_code(400);
+                echo json_encode(array(
+                    "message" => "ID不能为空",
+                    "code" => 400
+                ), JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            
+            $query = "DELETE FROM announcements WHERE id = ?";
+            $stmt = $db->prepare($query);
+            $stmt->execute([$id]);
+            Cache::forget('announcements:*');
+            
+            http_response_code(200);
+            echo json_encode(array(
+                "message" => "删除成功",
+                "code" => 200
+            ), JSON_UNESCAPED_UNICODE);
         } else {
-            $items = $all;
+            http_response_code(400);
+            echo json_encode(array(
+                "message" => "无效的操作",
+                "code" => 400
+            ), JSON_UNESCAPED_UNICODE);
         }
-        $pagination = ApiV2::pagination($total, $limit, $offset);
-
-        ApiV2::respond($items, '获取成功', 200, $pagination);
-        exit;
     }
-
-    // ===== 写操作：仅 POST + 管理员鉴权 =====
-    if ($method !== 'POST') {
-        if (!headers_sent()) header('Allow: POST, OPTIONS');
-        ApiV2::fail(405, '写操作仅支持 POST');
-        exit;
-    }
-    if (session_status() === PHP_SESSION_NONE) {
-        @session_start();
-    }
-    require_once dirname(__DIR__) . '/admin_auth.php';
-    checkAdminAuth('manage_announcements');
-
-    if ($action === 'create_announcement') {
-        $title = (isset($input['title']) && is_string($input['title'])) ? trim($input['title']) : '';
-        $content = (isset($input['content']) && is_string($input['content'])) ? trim($input['content']) : '';
-        if ($title === '' || $content === '') {
-            ApiV2::fail(400, '标题和内容不能为空');
-            exit;
-        }
-        if (mb_strlen($title) > 255) {
-            ApiV2::fail(400, '标题过长（最多 255 字）');
-            exit;
-        }
-        if (mb_strlen($content) > 60000) {
-            ApiV2::fail(400, '内容过长');
-            exit;
-        }
-        $stmt = $db->prepare("INSERT INTO announcements (title, content, created_at) VALUES (?, ?, NOW())");
-        $stmt->execute(array($title, $content));
-        $newId = (int)$db->lastInsertId();
-        Cache::forget('announcements:*');
-        ApiV2::respond(array('id' => $newId, 'title' => $title, 'content' => $content), '创建成功', 201);
-        exit;
-    }
-
-    if ($action === 'update_announcement') {
-        $id = ApiV2::intParam($input, 'id', 0);
-        $title = (isset($input['title']) && is_string($input['title'])) ? trim($input['title']) : '';
-        $content = (isset($input['content']) && is_string($input['content'])) ? trim($input['content']) : '';
-        if ($id <= 0 || $title === '' || $content === '') {
-            ApiV2::fail(400, '标题和内容不能为空');
-            exit;
-        }
-        if (mb_strlen($title) > 255) {
-            ApiV2::fail(400, '标题过长（最多 255 字）');
-            exit;
-        }
-        if (mb_strlen($content) > 60000) {
-            ApiV2::fail(400, '内容过长');
-            exit;
-        }
-        $exists = $db->prepare("SELECT id FROM announcements WHERE id = ? LIMIT 1");
-        $exists->execute(array($id));
-        if (!$exists->fetch(PDO::FETCH_ASSOC)) {
-            ApiV2::fail(404, '公告不存在');
-            exit;
-        }
-        $stmt = $db->prepare("UPDATE announcements SET title = ?, content = ? WHERE id = ?");
-        $stmt->execute(array($title, $content, $id));
-        Cache::forget('announcements:*');
-        ApiV2::respond(array('id' => $id, 'title' => $title, 'content' => $content), '更新成功', 200);
-        exit;
-    }
-
-    if ($action === 'delete_announcement') {
-        $id = ApiV2::intParam($input, 'id', 0);
-        if ($id <= 0) {
-            ApiV2::fail(400, 'ID不能为空');
-            exit;
-        }
-        $stmt = $db->prepare("DELETE FROM announcements WHERE id = ?");
-        $stmt->execute(array($id));
-        Cache::forget('announcements:*');
-        ApiV2::respond(array('id' => $id, 'deleted' => $stmt->rowCount() > 0), '删除成功', 200);
-        exit;
-    }
-
-    ApiV2::fail(400, '无效的操作');
-} catch (Throwable $e) {
-    ApiV2::logError('announcements', $e);
-    ApiV2::fail(500, '操作失败');
+} catch (Exception $e) {
+    http_response_code(500);
+    echo json_encode(array(
+        "message" => "操作失败",
+        "code" => 500,
+        "error" => $e->getMessage()
+    ), JSON_UNESCAPED_UNICODE);
 }
+?>

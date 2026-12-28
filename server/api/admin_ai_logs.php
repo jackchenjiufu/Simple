@@ -11,8 +11,7 @@
  * 支持：分页、按来源筛选、按类型筛选、关键字搜索、时间范围。
  */
 if (session_status() === PHP_SESSION_NONE) {
-    require_once __DIR__ . '/../config/Session.php';
-    Session::start();
+    session_start();
 }
 require_once __DIR__ . '/cors_headers.php';
 require_once __DIR__ . '/admin_auth.php';

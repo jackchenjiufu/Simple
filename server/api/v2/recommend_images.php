@@ -1,82 +1,62 @@
 <?php
 /**
- * v2/recommend_images.php - 图片推荐（v2 真实实现，融合算法 P1+P2+P3）
+ * recommend_images.php - 图片推荐（融合算法 P1+P2+P3）
  *
  * Score = 0.4 x ContentBased + 0.2 x UserCF + 0.2 x ItemCF + 0.2 x HotNorm
  *  - 基于内容：行为加权画像（click/stay/view + 时间衰减）x 分类匹配 + 标签 Jaccard
  *  - 协同过滤 UserCF：行为交集相似用户 -> 其点击过且当前用户未看过的内容
- *  - 协同过滤 ItemCF：用户点过的物品 -> 被同一批人点过的相似物品
- *  - 热门兜底：全局 content_click 排行；最新兜底：无任何信号时
- *
- * v2 相对 v1 的差异：
- *  - 独立实现（不再转发 v1），算法逻辑与数据字段保持与 v1 一致（data.type/title/items）
- *  - 分页：limit 默认 50、上限 100；支持 offset（v1 忽略 offset）；返回顶层 pagination
- *  - 性能/安全：单次计算池上限 200（V2_REC_MAX_POOL），参数类型校验；异常不回传内部信息
- *  - 缓存 key 独立 recommend:images:v2:*（仍受后台 recommend:images:* 失效覆盖），TTL 600s
+ *  - 协同过滤 ItemCF：用户点过的物品 -> 被同一批人点过的相似物品（物品共现，内容少/用户多场景主力）
+ *  - 热门兜底：全局 content_click 排行
+ *  - 最新兜底：无任何信号时
+ * 工程：已看过去重 / 类别配额(exploit/explore 平衡) / 冷启动降级 / 按用户缓存
  */
-require_once __DIR__ . '/../../config/ApiV2.php';
-require_once __DIR__ . '/../../config/Cache.php';
+header("Content-Type: application/json; charset=UTF-8");
+header("Access-Control-Allow-Origin: *");
+header("Access-Control-Allow-Methods: GET, OPTIONS");
+header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With");
 
-ApiV2::boot();
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204); exit; }
 
-if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
-    if (!headers_sent()) header('Allow: GET, OPTIONS');
-    ApiV2::fail(405, '不支持的请求方法');
-    exit;
-}
-
-if (!defined('V2_REC_MAX_POOL')) define('V2_REC_MAX_POOL', 200);
+require_once __DIR__ . '/../config/Database.php';
+require_once __DIR__ . '/../config/Cache.php';
 
 try {
-    $db = ApiV2::db();
-
-    $paging = ApiV2::parsePaging($_GET, 50, 100);
-    $limit = $paging['limit'];
-    $offset = $paging['offset'];
-    $userId = ApiV2::intParam($_GET, 'user_id', 0);
-    if ($userId < 0) $userId = 0;
-    // scope=all 时不过滤来源（推荐池 = 全部图）；scope=doo 时仅推 Doo 内容
-    $scope = (isset($_GET['scope']) && $_GET['scope'] === 'doo') ? 'doo' : 'all';
+    $db = (new Database())->getConnection();
+    // limit 不传=0 时无限制（推荐池全量出）；传了则按数值
+    $limit = isset($_GET['limit']) ? max(1, (int)$_GET['limit']) : 0;
+    $userId = isset($_GET['user_id']) ? (int)$_GET['user_id'] : 0;
+    // scope=all 时不过滤来源（Goo 客户端调用：推荐池 = 全部图）；默认只推 Doo 图
+    $scope = $_GET['scope'] ?? 'all';
     $allScope = ($scope === 'all');
     // 推荐算法参数（后台「内容推荐」可手调，存 api_settings）
-    $algo = v2_algo_settings($db);
+    $algo = algoSettings($db);
 
-    // 计算池 = offset + limit + 1（多算 1 条用于判断 has_more），上限 V2_REC_MAX_POOL
-    $needLimit = $offset + $limit + 1;
-    if ($needLimit > V2_REC_MAX_POOL) $needLimit = V2_REC_MAX_POOL;
-    $need = $needLimit;
-
-    $cacheKey = 'recommend:images:v2:' . ($userId > 0 ? $userId : 'anon') . ':' . $need . ':' . $scope . ':' . md5(json_encode($algo));
+    $cacheKey = 'recommend:images:' . ($userId > 0 ? $userId : 'anon') . ':' . $limit . ':' . $scope . ':' . md5(json_encode($algo));
     // 默认全池推荐（Doo + Goo 迁移图，同源指纹去重保证不刷屏）；scope=doo 时仅推 Doo 内容
     $imageWhere = "c.image_url != '' AND c.status = 'published' AND c.recommended = 1 AND (c.moderation_status IS NULL OR c.moderation_status NOT IN ('blocked','unsafe'))"
         . ($allScope ? "" : " AND c.source = 'doo'");
-
+    // 无限制上限（limit=0 时取全池，10 万兜底防异常）
+    $needLimit = $limit > 0 ? $limit : 100000;
     // 视觉指纹分组(第三层):同源图去重 + 用户点击偏好向同组泛化
-    // 指纹组不常变 → 单独缓存（沿用 v1 key 共享缓存），避免每次重算都全表扫描 image_fingerprints
+    // 指纹组不常变 → 单独缓存，避免每次重算都全表扫描 image_fingerprints
     $groupMap = Cache::remember('recommend:imgfp:groupmap', 600, function () use ($db) {
         $map = array();
         $stFp = $db->query("SELECT source_id, group_id FROM image_fingerprints WHERE source_table = 'content' AND group_id > 0");
         foreach ($stFp->fetchAll(PDO::FETCH_ASSOC) as $rFp) $map[(int)$rFp['source_id']] = (int)$rFp['group_id'];
         return $map;
     });
-    if (!is_array($groupMap)) $groupMap = array();
-
-    // 结果缓存 600s（10 分钟）：大幅降低重算尖峰频率
-    $result = Cache::remember($cacheKey, 600, function () use ($db, $userId, $need, $algo, $allScope, $imageWhere, $groupMap) {
-        $needCand = min(100000, $need * 2);
+    // 结果缓存 600s（10 分钟）：大幅降低重算尖峰频率（原 60s）
+    $result = Cache::remember($cacheKey, 600, function () use ($db, $userId, $limit, $algo, $allScope, $imageWhere, $needLimit, $groupMap) {
+        $needCand = min(100000, $needLimit * 2);
 
         // ── 1. 用户画像（仅登录且有行为时）──
         if ($userId > 0) {
-            $profile = v2_build_user_profile($db, $userId, $algo);
+            $profile = buildUserProfile($db, $userId, $algo);
             if (!empty($profile['cats']) || !empty($profile['clicked_ids'])) {
-                $candidates = v2_recommend_candidates($db, $userId, $profile, $needCand, $imageWhere);
+                $candidates = recommendCandidates($db, $userId, $profile, $needCand, $imageWhere);
                 if (count($candidates) >= 3) {
-                    // 分页池：排序上限至少覆盖 offset+limit，避免 total_need 默认值截断翻页
-                    $rankAlgo = $algo;
-                    $configuredNeed = isset($rankAlgo['total_need']) ? (int)$rankAlgo['total_need'] : 50;
-                    if ($configuredNeed <= 0 || $configuredNeed < $need) $rankAlgo['total_need'] = $need;
-                    $ranked = v2_rank_candidates($candidates, $profile, $userId, $groupMap, $rankAlgo, $need);
-                    return array('type' => 'personal', 'title' => '为你推荐', 'items' => array_slice($ranked, 0, $need));
+                    $ranked = rankCandidates($candidates, $profile, $userId, $groupMap, $algo, $needLimit);
+                    return array('type' => 'personal', 'title' => '为你推荐', 'items' => array_slice($ranked, 0, $needLimit));
                 }
             }
         }
@@ -88,7 +68,7 @@ try {
                 LEFT JOIN users u ON u.id = c.user_id
                 LEFT JOIN (SELECT content_id, COUNT(*) AS cnt FROM user_behaviors WHERE type = 'content_click' GROUP BY content_id) t ON t.content_id = c.id
                 WHERE $imageWhere
-                ORDER BY click_cnt DESC, c.id DESC LIMIT " . (int)$need;
+                ORDER BY click_cnt DESC, c.id DESC LIMIT $needLimit";
         $hotRows = $db->query($qHot)->fetchAll(PDO::FETCH_ASSOC);
         $hasClick = false;
         foreach ($hotRows as $r) { if ((int)$r['click_cnt'] > 0) { $hasClick = true; break; } }
@@ -108,56 +88,61 @@ try {
         // ── 3. 最新兜底 ──
         $qLatest = "SELECT c.id, c.title, c.image_url, c.video_url, c.category, c.tags, c.created_at, u.nickname AS author_name
                     FROM content c LEFT JOIN users u ON u.id = c.user_id
-                    WHERE $imageWhere ORDER BY c.id DESC LIMIT " . (int)$need;
+                    WHERE $imageWhere ORDER BY c.id DESC LIMIT $needLimit";
         return array('type' => 'latest', 'title' => '最新图片', 'items' => $db->query($qLatest)->fetchAll(PDO::FETCH_ASSOC));
     });
-    if (!is_array($result)) $result = array('type' => 'latest', 'title' => '最新图片', 'items' => array());
-    if (!isset($result['items']) || !is_array($result['items'])) $result['items'] = array();
 
     // ── 置顶主推：is_pinned=1 的内容强制排推荐流最前（后台「内容推荐」置顶，所有用户可见）──
     // 三路径（个性化/热门/最新）统一在此前置，算法结果中剔除重复项
-    $stPin = $db->query("SELECT c.id, c.title, c.image_url, c.video_url, c.category, c.tags, c.created_at, u.nickname AS author_name,
-                COALESCE(t.cnt, 0) AS click_cnt
-            FROM content c
-            LEFT JOIN users u ON u.id = c.user_id
-            LEFT JOIN (SELECT content_id, COUNT(*) AS cnt FROM user_behaviors WHERE type = 'content_click' GROUP BY content_id) t ON t.content_id = c.id
-            WHERE $imageWhere AND c.is_pinned = 1
-            ORDER BY c.pin_time DESC, c.id DESC");
-    $pinnedRows = $stPin->fetchAll(PDO::FETCH_ASSOC);
-    if (!empty($pinnedRows)) {
-        $pinnedIds = array();
-        $finalItems = array();
-        foreach ($pinnedRows as $p) { $pinnedIds[(int)$p['id']] = true; $finalItems[] = $p; }
-        foreach ($result['items'] as $it) {
-            if (!isset($pinnedIds[(int)$it['id']])) $finalItems[] = $it;
+    if (!empty($result) && isset($result['items'])) {
+        $stPin = $db->query("SELECT c.id, c.title, c.image_url, c.video_url, c.category, c.tags, c.created_at, u.nickname AS author_name,
+                    COALESCE(t.cnt, 0) AS click_cnt
+                FROM content c
+                LEFT JOIN users u ON u.id = c.user_id
+                LEFT JOIN (SELECT content_id, COUNT(*) AS cnt FROM user_behaviors WHERE type = 'content_click' GROUP BY content_id) t ON t.content_id = c.id
+                WHERE $imageWhere AND c.is_pinned = 1
+                ORDER BY c.pin_time DESC, c.id DESC");
+        $pinnedRows = $stPin->fetchAll(PDO::FETCH_ASSOC);
+        if (!empty($pinnedRows)) {
+            $pinnedIds = array();
+            $finalItems = array();
+            foreach ($pinnedRows as $p) { $pinnedIds[(int)$p['id']] = true; $finalItems[] = $p; }
+            foreach ($result['items'] as $it) {
+                if (!isset($pinnedIds[(int)$it['id']])) $finalItems[] = $it;
+            }
+            $result['items'] = array_slice($finalItems, 0, $needLimit);
         }
-        $result['items'] = array_slice($finalItems, 0, $need);
     }
 
-    // 分页切片（offset 作用于置顶后的最终推荐序列）
-    $pool = $result['items'];
-    $poolCount = count($pool);
-    $items = array_slice($pool, $offset, $limit);
-
-    // id 归一为 int（其余字段保持与 v1 一致）
-    foreach ($items as &$it) {
-        if (is_array($it) && isset($it['id'])) $it['id'] = (int)$it['id'];
+    // 2026-12-28（恢复首页推荐流）：给推荐卡片补 source_name / published_at（复用单一映射表）
+    if (!empty($result) && !empty($result['items'])) {
+        require_once __DIR__ . '/source_name_helper.php';
+        $ids = array();
+        foreach ($result['items'] as $it) { if (!empty($it['id'])) $ids[] = (int)$it['id']; }
+        if (!empty($ids)) {
+            $ph = implode(',', array_fill(0, count($ids), '?'));
+            $stSrc = $db->prepare("SELECT id, source, created_at FROM content WHERE id IN ($ph)");
+            $stSrc->execute($ids);
+            $srcMap = array(); $dateMap = array();
+            foreach ($stSrc->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $srcMap[(int)$r['id']] = $r['source'];
+                $dateMap[(int)$r['id']] = $r['created_at'];
+            }
+            $map = contentSourceNameMap($db);
+            foreach ($result['items'] as &$it) {
+                $id = (int)($it['id'] ?? 0);
+                $raw = isset($srcMap[$id]) ? strtolower(trim((string)$srcMap[$id])) : '';
+                $it['source_name'] = isset($map[$raw]) ? $map[$raw] : $map['_default'];
+                $it['published_at'] = $dateMap[$id] ?? ($it['created_at'] ?? '');
+            }
+            unset($it);
+        }
     }
-    unset($it);
 
-    $hasMore = $poolCount > ($offset + $limit);
-    // 池未触达计算上限 → 总数可确定；触达上限 → total 为 null（未完整枚举）
-    $total = ($poolCount < $need) ? $poolCount : null;
-    $pagination = ApiV2::pagination($total, $limit, $offset, $hasMore);
-
-    ApiV2::respond(array(
-        'type' => (isset($result['type']) && $result['type'] !== '') ? (string)$result['type'] : 'latest',
-        'title' => (isset($result['title']) && $result['title'] !== '') ? (string)$result['title'] : '最新图片',
-        'items' => $items,
-    ), '成功', 200, $pagination);
-} catch (Throwable $e) {
-    ApiV2::logError('recommend_images', $e);
-    ApiV2::fail(500, '推荐失败');
+    echo json_encode(array('code' => 200, 'message' => '成功', 'data' => $result), JSON_UNESCAPED_UNICODE);
+} catch (Exception $e) {
+    http_response_code(500);
+    echo json_encode(array('code' => 500, 'message' => '推荐失败: ' . $e->getMessage()), JSON_UNESCAPED_UNICODE);
 }
 
 /**
@@ -165,11 +150,11 @@ try {
  * @param array $algo 算法参数（行为权重/衰减天数）
  * @return array {cats: 分类权重, tags: 标签集合, clicked_ids: 已点击 content_id}
  */
-function v2_build_user_profile($db, $userId, $algo = array()) {
-    $wClick = (float)(isset($algo['w_click']) ? $algo['w_click'] : 10);
-    $wStayMax = (float)(isset($algo['w_stay_max']) ? $algo['w_stay_max'] : 5);
-    $wView = (float)(isset($algo['w_view']) ? $algo['w_view'] : 1);
-    $decayDays = max(1, (float)(isset($algo['decay_days']) ? $algo['decay_days'] : 30));
+function buildUserProfile($db, $userId, $algo = []) {
+    $wClick = (float)($algo['w_click'] ?? 10);
+    $wStayMax = (float)($algo['w_stay_max'] ?? 5);
+    $wView = (float)($algo['w_view'] ?? 1);
+    $decayDays = max(1, (float)($algo['decay_days'] ?? 30));
     // content_id 兼容两套图片表：content（新）与 images（旧），任一匹配取分类/标签
     // timestamp 为 BIGINT 毫秒（历史数据），窗口与衰减均按毫秒计算
     $windowMs = (time() - 365 * 86400) * 1000;
@@ -196,7 +181,7 @@ function v2_build_user_profile($db, $userId, $algo = array()) {
         $days = ($now - (int)$row['timestamp'] / 1000) / 86400;
         if ($days > 0) $w *= exp(-$days / $decayDays);
         if (!empty($row['category'])) {
-            $cats[$row['category']] = (isset($cats[$row['category']]) ? $cats[$row['category']] : 0) + $w;
+            $cats[$row['category']] = ($cats[$row['category']] ?? 0) + $w;
         }
         foreach (explode(',', (string)$row['tags']) as $t) {
             $t = trim($t);
@@ -206,15 +191,14 @@ function v2_build_user_profile($db, $userId, $algo = array()) {
     return array(
         'cats' => $cats,
         'tags' => array_keys($tagSet),
-        'clicked_ids' => array_keys($clicked),
+        'clicked_ids' => array_keys($clicked)
     );
 }
 
 /**
- * 候选集：画像分类 + 协同过滤（相似用户点击过）+ ItemCF + 探索通道 + 热门补充
+ * 候选集：画像分类 + 协同过滤（相似用户点击过）+ 热门补充
  */
-function v2_recommend_candidates($db, $userId, $profile, $need, $imageWhere) {
-    $need = (int)$need;
+function recommendCandidates($db, $userId, $profile, $need, $imageWhere) {
     $candidates = array();
     $seenIds = array();
 
@@ -225,7 +209,7 @@ function v2_recommend_candidates($db, $userId, $profile, $need, $imageWhere) {
         $q = "SELECT c.id, c.title, c.image_url, c.video_url, c.category, c.tags, c.created_at, u.nickname AS author_name
               FROM content c LEFT JOIN users u ON u.id = c.user_id
               WHERE $imageWhere AND c.category IN ($placeholders)
-              ORDER BY c.id DESC LIMIT " . $need;
+              ORDER BY c.id DESC LIMIT $need";
         $st = $db->prepare($q);
         $st->execute($cats);
         foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
@@ -236,7 +220,7 @@ function v2_recommend_candidates($db, $userId, $profile, $need, $imageWhere) {
     }
 
     // B. 协同过滤：相似用户点击过、当前用户未看过的
-    $simUsers = v2_similar_users($db, $userId, 3);
+    $simUsers = similarUsers($db, $userId, 3);
     if (!empty($simUsers)) {
         $placeholders = implode(',', array_fill(0, count($simUsers), '?'));
         $q = "SELECT c.id, c.title, c.image_url, c.video_url, c.category, c.tags, c.created_at, u.nickname AS author_name,
@@ -246,7 +230,7 @@ function v2_recommend_candidates($db, $userId, $profile, $need, $imageWhere) {
               LEFT JOIN users u ON u.id = c.user_id
               WHERE b.user_id IN ($placeholders) AND b.type = 'content_click'
                 AND $imageWhere
-              GROUP BY c.id ORDER BY sim_cnt DESC LIMIT " . $need;
+              GROUP BY c.id ORDER BY sim_cnt DESC LIMIT $need";
         $st = $db->prepare($q);
         $st->execute($simUsers);
         foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
@@ -258,7 +242,7 @@ function v2_recommend_candidates($db, $userId, $profile, $need, $imageWhere) {
     }
 
     // D. ItemCF：用户点过的物品 -> 被同一批人点过的相似物品（共现相似，排除已点过的）
-    $itemcfMap = v2_item_similar_items($db, $profile['clicked_ids'], 30);
+    $itemcfMap = itemSimilarItems($db, $profile['clicked_ids'], 30);
     if (!empty($itemcfMap)) {
         $placeholders = implode(',', array_fill(0, count($itemcfMap), '?'));
         $q = "SELECT c.id, c.title, c.image_url, c.video_url, c.category, c.tags, c.created_at, u.nickname AS author_name
@@ -282,15 +266,15 @@ function v2_recommend_candidates($db, $userId, $profile, $need, $imageWhere) {
         $q = "SELECT c.id, c.title, c.image_url, c.video_url, c.category, c.tags, c.created_at, u.nickname AS author_name
               FROM content c LEFT JOIN users u ON u.id = c.user_id
               WHERE $imageWhere AND (c.category NOT IN ($ph) OR c.category IS NULL OR c.category = '')
-              ORDER BY c.id DESC LIMIT " . $need;
+              ORDER BY c.id DESC LIMIT $need";
         $st = $db->prepare($q);
         $st->execute($prefCats);
         $exploreByCat = array();
         foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
             if (isset($seenIds[$r['id']])) continue;
-            $cat = $r['category'] ? $r['category'] : '_none';
-            if ((isset($exploreByCat[$cat]) ? $exploreByCat[$cat] : 0) >= 2) continue; // 探索类别每类最多 2 条
-            $exploreByCat[$cat] = (isset($exploreByCat[$cat]) ? $exploreByCat[$cat] : 0) + 1;
+            $cat = $r['category'] ?: '_none';
+            if (($exploreByCat[$cat] ?? 0) >= 2) continue; // 探索类别每类最多 2 条
+            $exploreByCat[$cat] = ($exploreByCat[$cat] ?? 0) + 1;
             $seenIds[$r['id']] = true;
             $r['explore'] = 1;
             $candidates[] = $r;
@@ -300,12 +284,10 @@ function v2_recommend_candidates($db, $userId, $profile, $need, $imageWhere) {
     // C. 不足补热门
     if (count($candidates) < $need) {
         $exclude = empty($seenIds) ? '0' : implode(',', array_map('intval', array_keys($seenIds)));
-        $rest = $need - count($candidates);
-        if ($rest < 1) $rest = 1;
         $q = "SELECT c.id, c.title, c.image_url, c.video_url, c.category, c.tags, c.created_at, u.nickname AS author_name
               FROM content c LEFT JOIN users u ON u.id = c.user_id
               WHERE $imageWhere AND c.id NOT IN ($exclude)
-              ORDER BY c.id DESC LIMIT " . (int)$rest;
+              ORDER BY c.id DESC LIMIT " . ($need - count($candidates));
         foreach ($db->query($q)->fetchAll(PDO::FETCH_ASSOC) as $r) {
             $candidates[] = $r;
         }
@@ -317,7 +299,7 @@ function v2_recommend_candidates($db, $userId, $profile, $need, $imageWhere) {
 /**
  * 相似用户：行为交集（content_id 重合数）TOP-N
  */
-function v2_similar_users($db, $userId, $n = 3) {
+function similarUsers($db, $userId, $n = 3) {
     $q = "SELECT b2.user_id, COUNT(DISTINCT b2.content_id) cnt
           FROM user_behaviors b1
           JOIN user_behaviors b2 ON b2.content_id = b1.content_id AND b2.user_id != b1.user_id
@@ -335,7 +317,7 @@ function v2_similar_users($db, $userId, $n = 3) {
  * 输入用户已点过的 content_id 列表，返回 map: 相似content_id => 共现用户数
  * 排除用户已点过的（只推新物品）；取最近至多 50 个已点物品做种子
  */
-function v2_item_similar_items($db, $clickedIds, $n = 30) {
+function itemSimilarItems($db, $clickedIds, $n = 30) {
     $seeds = array_slice(array_map('intval', array_values(array_filter($clickedIds))), 0, 50);
     if (empty($seeds)) return array();
     $ph = implode(',', array_fill(0, count($seeds), '?'));
@@ -356,18 +338,18 @@ function v2_item_similar_items($db, $clickedIds, $n = 30) {
  * 融合排序：0.4 CB + 0.2 UserCF + 0.2 ItemCF + 0.2 Hot，MMR 分类打散，已看过去重，同源图去重(第三层)
  * @param array $groupMap content_id => group_id(视觉指纹分组)
  */
-function v2_rank_candidates($candidates, $profile, $userId, $groupMap = array(), $algo = array(), $needLimit = 0) {
+function rankCandidates($candidates, $profile, $userId, $groupMap = array(), $algo = [], $needLimit = 0) {
     // 融合权重
-    $wCb = (float)(isset($algo['w_cb']) ? $algo['w_cb'] : 0.4);
-    $wCf = (float)(isset($algo['w_cf']) ? $algo['w_cf'] : 0.2);
-    $wItemcf = (float)(isset($algo['w_itemcf']) ? $algo['w_itemcf'] : 0.2);
-    $wHot = (float)(isset($algo['w_hot']) ? $algo['w_hot'] : 0.2);
+    $wCb = (float)($algo['w_cb'] ?? 0.4);
+    $wCf = (float)($algo['w_cf'] ?? 0.2);
+    $wItemcf = (float)($algo['w_itemcf'] ?? 0.2);
+    $wHot = (float)($algo['w_hot'] ?? 0.2);
     // total_need=0 表示无限制（按请求上限 needLimit 出全部候选）
-    $totalNeed = (int)(isset($algo['total_need']) ? $algo['total_need'] : 50);
+    $totalNeed = (int)($algo['total_need'] ?? 50);
     if ($totalNeed <= 0) $totalNeed = $needLimit > 0 ? $needLimit : 100000;
-    $exploreCold = (float)(isset($algo['explore_cold']) ? $algo['explore_cold'] : 0.5);
-    $exploreGrow = (float)(isset($algo['explore_grow']) ? $algo['explore_grow'] : 0.35);
-    $exploreMature = (float)(isset($algo['explore_mature']) ? $algo['explore_mature'] : 0.2);
+    $exploreCold = (float)($algo['explore_cold'] ?? 0.5);
+    $exploreGrow = (float)($algo['explore_grow'] ?? 0.35);
+    $exploreMature = (float)($algo['explore_mature'] ?? 0.2);
     // 计算各候选分数
     $scored = array();
     $catMax = empty($profile['cats']) ? 1 : max($profile['cats']);
@@ -458,34 +440,34 @@ function v2_rank_candidates($candidates, $profile, $userId, $groupMap = array(),
     $prefCatSet = array_flip(array_keys($catQuota));
     foreach ($scored as $s) {
         if (count($ranked) >= $totalNeed) break;
-        $cat = isset($s['item']['category']) ? $s['item']['category'] : '';
+        $cat = $s['item']['category'] ?? '';
         $isExplore = !empty($s['item']['explore']) || !isset($prefCatSet[$cat]);
         // 同视觉组只推 1 条（防同款刷屏，保留）
-        if ($s['gid'] > 0 && (isset($usedGroup[$s['gid']]) ? $usedGroup[$s['gid']] : 0) >= 1) continue;
+        if ($s['gid'] > 0 && ($usedGroup[$s['gid']] ?? 0) >= 1) continue;
         if ($isExplore) {
             // 探索类别：全局共享探索席位，且同类最多 1 条保证多样性
             if ($exploreSeats <= 0) continue;
-            if (!empty($cat) && (isset($exploreUsed[$cat]) ? $exploreUsed[$cat] : 0) >= 1) continue;
+            if (!empty($cat) && ($exploreUsed[$cat] ?? 0) >= 1) continue;
             $exploreSeats--;
             if (!empty($cat)) $exploreUsed[$cat] = 1;
         } else {
             // 偏好类别：按配额，配额耗尽则跳过
-            $quota = isset($catQuota[$cat]) ? $catQuota[$cat] : 1;
-            if ((isset($usedCat[$cat]) ? $usedCat[$cat] : 0) >= $quota) continue;
-            $usedCat[$cat] = (isset($usedCat[$cat]) ? $usedCat[$cat] : 0) + 1;
+            $quota = $catQuota[$cat] ?? 1;
+            if (($usedCat[$cat] ?? 0) >= $quota) continue;
+            $usedCat[$cat] = ($usedCat[$cat] ?? 0) + 1;
         }
-        if ($s['gid'] > 0) $usedGroup[$s['gid']] = (isset($usedGroup[$s['gid']]) ? $usedGroup[$s['gid']] : 0) + 1;
+        if ($s['gid'] > 0) $usedGroup[$s['gid']] = ($usedGroup[$s['gid']] ?? 0) + 1;
         $ranked[] = $s['item'];
     }
     // 打散后补足（允许同类别，同组仍只留 1 条）
     if (count($ranked) < count($scored) && count($ranked) < $totalNeed) {
         foreach ($scored as $s) {
             if (count($ranked) >= $totalNeed) break;
-            if ($s['gid'] > 0 && (isset($usedGroup[$s['gid']]) ? $usedGroup[$s['gid']] : 0) >= 1) continue;
+            if ($s['gid'] > 0 && ($usedGroup[$s['gid']] ?? 0) >= 1) continue;
             $dup = false;
             foreach ($ranked as $r) { if ($r['id'] == $s['item']['id']) { $dup = true; break; } }
             if (!$dup) {
-                if ($s['gid'] > 0) $usedGroup[$s['gid']] = (isset($usedGroup[$s['gid']]) ? $usedGroup[$s['gid']] : 0) + 1;
+                if ($s['gid'] > 0) $usedGroup[$s['gid']] = ($usedGroup[$s['gid']] ?? 0) + 1;
                 $ranked[] = $s['item'];
             }
         }
@@ -499,7 +481,7 @@ function v2_rank_candidates($candidates, $profile, $userId, $groupMap = array(),
  *     w_click/w_stay_max/w_view(行为权重) explore_cold/explore_grow/explore_mature(探索比例)
  * @return array<string,mixed>
  */
-function v2_algo_settings($db) {
+function algoSettings($db): array {
     $defaults = array(
         'w_cb' => 0.4, 'w_cf' => 0.2, 'w_itemcf' => 0.2, 'w_hot' => 0.2,
         'total_need' => 50, 'decay_days' => 30,

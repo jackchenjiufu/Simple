@@ -3,6 +3,8 @@
  * 内容数据访问层
  * 处理内容相关的数据库操作
  */
+require_once __DIR__ . '/../api/source_name_helper.php';
+
 class ContentRepository {
     /**
      * 数据库连接
@@ -39,42 +41,57 @@ class ContentRepository {
      * @return array 内容列表
      */
     public function getContentList($filters = [], $limit = 10, $offset = 0) {
-        // 构建查询条件
+        // 构建查询条件（表别名 c；关联 users 取 author）
         $whereClause = [];
         $params = [':limit' => $limit, ':offset' => $offset];
-        
+
         if (!empty($filters['type'])) {
-            $whereClause[] = "type = :type";
+            $whereClause[] = "c.type = :type";
             $params[':type'] = $filters['type'];
         }
-        
+
         if (!empty($filters['user_id'])) {
-            $whereClause[] = "user_id = :user_id";
+            $whereClause[] = "c.user_id = :user_id";
             $params[':user_id'] = $filters['user_id'];
         }
-        
+
         if (!empty($filters['category'])) {
-            $whereClause[] = "category = :category";
+            $whereClause[] = "c.category = :category";
             $params[':category'] = $filters['category'];
         }
-        
+
+        if (!empty($filters['status'])) {
+            $whereClause[] = "c.status = :status";
+            $params[':status'] = $filters['status'];
+        }
+
+        // sort=simple：首页两层排序（置顶 → 最新）；缺省保持旧行为 created_at DESC
+        $orderBy = (isset($filters['sort']) && $filters['sort'] === 'simple')
+            ? "c.is_pinned DESC, c.created_at DESC"
+            : "c.created_at DESC";
+
         // 构建完整查询
-        $query = "SELECT * FROM content";
-        
+        $query = "SELECT c.*, u.username AS author FROM content c LEFT JOIN users u ON c.user_id = u.id";
+
         if (!empty($whereClause)) {
             $query .= " WHERE " . implode(" AND ", $whereClause);
         }
-        
-        $query .= " ORDER BY created_at DESC LIMIT :limit OFFSET :offset";
-        
+
+        $query .= " ORDER BY $orderBy LIMIT :limit OFFSET :offset";
+
         $stmt = $this->db->prepare($query);
-        
+
         foreach ($params as $key => $value) {
-            $stmt->bindValue($key, $value);
+            $stmt->bindValue($key, $value, in_array($key, [':limit', ':offset'], true) ? PDO::PARAM_INT : PDO::PARAM_STR);
         }
-        
+
         $stmt->execute();
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        // 补展示字段：source_name / published_at / images（不删改原列）
+        foreach ($rows as $i => $row) {
+            $rows[$i] = contentFormatItem($row, $this->db);
+        }
+        return $rows;
     }
     
     /**
@@ -83,11 +100,13 @@ class ContentRepository {
      * @return array|null 内容详情或null
      */
     public function getContentById($id) {
-        $query = "SELECT * FROM content WHERE id = :id LIMIT 0,1";
+        $query = "SELECT c.*, u.username AS author FROM content c LEFT JOIN users u ON c.user_id = u.id WHERE c.id = :id LIMIT 0,1";
         $stmt = $this->db->prepare($query);
         $stmt->bindParam(":id", $id, PDO::PARAM_INT);
         $stmt->execute();
-        return $stmt->fetch(PDO::FETCH_ASSOC);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) return $row;
+        return contentFormatItem($row, $this->db);
     }
     
     /**

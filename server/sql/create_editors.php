@@ -1,21 +1,17 @@
 <?php
 /**
  * create_editors.php — 创建10个编辑账号，每人一个标签
- * 密码来自环境变量 EDITOR_PASSWORD（至少 8 位，禁止硬编码默认口令）
- * 用法: EDITOR_PASSWORD='<强密码>' php create_editors.php
+ * 密码统一: doo123456
+ * 用法: php create_editors.php
  */
 require __DIR__ . '/../config/Database.php';
 
 $db = new Database();
 $pdo = $db->getConnection();
 
-$PASS = getenv('EDITOR_PASSWORD') ?: '';
-if (strlen($PASS) < 8) {
-    fwrite(STDERR, "请先设置环境变量 EDITOR_PASSWORD（至少 8 位）再运行\n");
-    exit(1);
-}
+$PASS = 'doo123456';
 $hash = password_hash($PASS, PASSWORD_DEFAULT);
-$avatar = 'http://YOUR_SERVER_IP:7070/doo/server/uploads/default_avatar.png';
+$avatar = 'http://139.196.185.197:7070/doo/server/uploads/default_avatar.png';
 
 $accounts = [
     ['username' => 'weibo_editor',    'nickname' => '微博小编',     'tag' => '微博'],
@@ -52,4 +48,4 @@ foreach ($accounts as $acc) {
     }
     echo "{$acc['username']}  ->  {$acc['nickname']}  (标签: {$acc['tag']})\n";
 }
-echo "完成: 新建 {$ok} 个, 已存在更新 {$exists} 个\n";
+echo "完成: 新建 {$ok} 个, 已存在更新 {$exists} 个 | 统一密码: {$PASS}\n";

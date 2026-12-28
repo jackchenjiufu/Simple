@@ -15,8 +15,6 @@
 // 引入 Config（供 Token 模式降级读取 api.admin_token 配置）
 require_once __DIR__ . '/../config/Config.php';
 require_once __DIR__ . '/../config/Database.php';
-// 用户级 auth_token 校验走 Redis 缓存（Redis 不可用自动回退查库）
-require_once __DIR__ . '/../config/TokenAuth.php';
 
 /**
  * 从请求中读取管理 token（优先 X-Admin-Token 头，兼容旧版 query 参数）
@@ -48,9 +46,9 @@ function getAuthUser($db) {
         // （session 模式 / 全局 admin_token 不受此限制）
         $isUserToken = strlen($adminToken) >= 32 && ctype_xdigit($adminToken);
         if (!$viaSession && $isUserToken) {
-            // token → 用户走 TokenAuth（Redis 缓存优先，未命中/Redis 不可用查库）
-            $tokenUser = TokenAuth::findUserByToken($db, $adminToken);
-            if (!$tokenUser || (int)$tokenUser['id'] !== (int)$uid) {
+            $stmt = $db->prepare("SELECT id FROM users WHERE id = ? AND auth_token = ? UNION ALL SELECT user_id AS id FROM user_tokens WHERE user_id = ? AND token = ? LIMIT 1");
+            $stmt->execute([$uid, $adminToken, $uid, $adminToken]);
+            if (!$stmt->fetch()) {
                 return null;
             }
         }
@@ -64,16 +62,12 @@ function getAuthUser($db) {
     // 用户级 auth_token 识别（旧版 App 请求带自身登录 token）
     $userLevelToken = adminTokenFromRequest();
     if ($userLevelToken !== '' && strlen($userLevelToken) >= 32 && ctype_xdigit($userLevelToken)) {
-        $tokenUser = TokenAuth::findUserByToken($db, $userLevelToken);
-        if ($tokenUser) {
-            // 角色/权限始终读库（token 缓存只存 id/username，角色变更立即生效）
-            $stmt = $db->prepare("SELECT id, username, role FROM users WHERE id = ? LIMIT 1");
-            $stmt->execute([$tokenUser['id']]);
-            $user = $stmt->fetch(PDO::FETCH_ASSOC);
-            // 安全修复：仅后台角色可被识别为管理员；普通用户返回 null
-            if ($user && in_array($user['role'], ['super_admin', 'admin', 'editor'], true)) {
-                return $user;
-            }
+        $stmt = $db->prepare("SELECT id, username, role FROM users WHERE auth_token = ? UNION ALL SELECT u.id, u.username, u.role FROM users u JOIN user_tokens ut ON ut.user_id = u.id WHERE ut.token = ? LIMIT 1");
+        $stmt->execute([$userLevelToken, $userLevelToken]);
+        $user = $stmt->fetch(PDO::FETCH_ASSOC);
+        // 安全修复：仅后台角色可被识别为管理员；普通用户返回 null
+        if ($user && in_array($user['role'], ['super_admin', 'admin', 'editor'], true)) {
+            return $user;
         }
         return null;
     }
@@ -136,17 +130,13 @@ function checkAdminAuth($requiredPerm = null) {
         // 模式3：用户级 auth_token（旧版 App 使用自身登录 token 请求）
         elseif (strlen($tk) >= 32 && ctype_xdigit($tk)) {
             $dbCheck = (new Database())->getConnection();
-            $tokenUser = TokenAuth::findUserByToken($dbCheck, $tk);
-            if ($tokenUser) {
-                // 角色始终读库（token 缓存只存 id/username，角色变更立即生效）
-                $stmt = $dbCheck->prepare("SELECT id, role FROM users WHERE id = ? LIMIT 1");
-                $stmt->execute([$tokenUser['id']]);
-                $u = $stmt->fetch(PDO::FETCH_ASSOC);
-                // 安全修复：仅后台角色（super_admin/admin/editor）的 auth_token 可用于管理接口，
-                // 普通用户（role=user 等）自带登录 token 一律拒绝，防止越权访问管理与 SQL 接口。
-                if ($u && in_array($u['role'], ['super_admin', 'admin', 'editor'], true)) {
-                    $authed = true;
-                }
+            $stmt = $dbCheck->prepare("SELECT id, role FROM users WHERE auth_token = ? UNION ALL SELECT u.id, u.role FROM users u JOIN user_tokens ut ON ut.user_id = u.id WHERE ut.token = ? LIMIT 1");
+            $stmt->execute([$tk, $tk]);
+            $u = $stmt->fetch(PDO::FETCH_ASSOC);
+            // 安全修复：仅后台角色（super_admin/admin/editor）的 auth_token 可用于管理接口，
+            // 普通用户（role=user 等）自带登录 token 一律拒绝，防止越权访问管理与 SQL 接口。
+            if ($u && in_array($u['role'], ['super_admin', 'admin', 'editor'], true)) {
+                $authed = true;
             }
         }
     }

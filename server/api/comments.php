@@ -15,7 +15,8 @@
 require_once __DIR__ . '/cors_headers.php';
 require_once __DIR__ . '/../config/Database.php';
 require_once __DIR__ . '/../config/RateLimiter.php';
-require_once __DIR__ . '/../config/TokenAuth.php';
+require_once __DIR__ . '/notification_helper.php';
+require_once __DIR__ . '/sensitive_words_helper.php';
 
 header("Content-Type: application/json; charset=UTF-8");
 header("Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS");
@@ -38,15 +39,17 @@ function authenticateUser($db) {
     $headers = function_exists('getallheaders') ? getallheaders() : array();
     $auth = isset($headers['Authorization']) ? $headers['Authorization'] : '';
     if (preg_match('/Bearer\s+(\S+)/i', $auth, $m)) {
-        $tokenUser = TokenAuth::findUserByToken($db, $m[1]);
-        if ($tokenUser) {
-            return (int)$tokenUser['id'];
+        // 多设备登录：users.auth_token（主 token）或 user_tokens（其它设备）
+        $stmt = $db->prepare("SELECT id FROM users WHERE auth_token = ? UNION ALL SELECT user_id AS id FROM user_tokens WHERE token = ? LIMIT 1");
+        $stmt->execute(array($m[1], $m[1]));
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($row) {
+            return (int)$row['id'];
         }
     }
     // 2. Session（Web 端）
     if (session_status() === PHP_SESSION_NONE) {
-        require_once __DIR__ . '/../config/Session.php';
-        Session::start();
+        session_start();
     }
     if (!empty($_SESSION['user_id'])) {
         return (int)$_SESSION['user_id'];
@@ -90,27 +93,45 @@ function isAdminUser($db, $userId) {
  * @param int $targetId   文章ID 或 内容ID
  * @param string $type    目标类型：'article' | 'content'
  */
-function fetchComments($db, $targetId, $page, $limit, $type = 'article') {
+function fetchComments($db, $targetId, $page, $limit, $type = 'article', $viewerId = 0) {
     $offset = ($page - 1) * $limit;
     $col = ($type === 'content') ? 'content_id' : 'article_id';
 
-    // 总数（仅统计未删除的顶层评论 + 回复）
-    $countStmt = $db->prepare("SELECT COUNT(*) FROM comments WHERE $col = ? AND status = 0");
-    $countStmt->execute(array($targetId));
+    // 服务端拉黑生效：列表过滤当前用户已拉黑用户发表的评论
+    $blockedIds = array();
+    if ($viewerId > 0) {
+        $bSt = $db->prepare("SELECT blocked_id FROM user_blocks WHERE user_id = ?");
+        $bSt->execute(array($viewerId));
+        foreach ($bSt->fetchAll(PDO::FETCH_COLUMN) as $b) $blockedIds[] = (int)$b;
+    }
+    $blockSql = '';
+    if (!empty($blockedIds)) {
+        $blockSql = " AND c.user_id NOT IN (" . implode(',', array_fill(0, count($blockedIds), '?')) . ")";
+    }
+
+    // 总数（仅统计未删除的顶层评论 + 回复；同样过滤被拉黑方）
+    $countStmt = $db->prepare("SELECT COUNT(*) FROM comments c WHERE c.$col = ? AND c.status = 0" . $blockSql);
+    $countStmt->execute(array_merge(array($targetId), $blockedIds));
     $total = (int)$countStmt->fetchColumn();
 
-    // 列表：置顶评论在前，其余按时间正序，回复紧跟其后（parent_id 分组）
+    // 列表：置顶评论在前，其余按时间正序；LEFT JOIN 父评论取被回复者昵称
     $sql = "SELECT c.id, c.article_id, c.content_id, c.user_id, c.content, c.parent_id, c.is_top, c.created_at,
-                   u.nickname, u.avatar, u.role, u.level
+                   u.nickname, u.avatar, u.role, u.level,
+                   pu.nickname AS reply_to_nickname
             FROM comments c
             LEFT JOIN users u ON c.user_id = u.id
-            WHERE c.$col = ? AND c.status = 0
+            LEFT JOIN comments p ON c.parent_id > 0 AND p.id = c.parent_id
+            LEFT JOIN users pu ON p.user_id = pu.id
+            WHERE c.$col = ? AND c.status = 0" . $blockSql . "
             ORDER BY c.is_top DESC, c.created_at ASC, c.id ASC
             LIMIT ? OFFSET ?";
     $stmt = $db->prepare($sql);
-    $stmt->bindValue(1, $targetId, PDO::PARAM_INT);
-    $stmt->bindValue(2, $limit, PDO::PARAM_INT);
-    $stmt->bindValue(3, $offset, PDO::PARAM_INT);
+    $bindIdx = 1;
+    foreach (array_merge(array($targetId), $blockedIds) as $v) {
+        $stmt->bindValue($bindIdx++, (int)$v, PDO::PARAM_INT);
+    }
+    $stmt->bindValue($bindIdx++, (int)$limit, PDO::PARAM_INT);
+    $stmt->bindValue($bindIdx++, (int)$offset, PDO::PARAM_INT);
     $stmt->execute();
     $list = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
@@ -124,6 +145,8 @@ function fetchComments($db, $targetId, $page, $limit, $type = 'article') {
         $item['role'] = $item['role'] ?: 'user';
         $item['level'] = (int)$item['level'];
         $item['time'] = date('m-d H:i', strtotime($item['created_at']));
+        $item['reply_to_nickname'] = (isset($item['reply_to_nickname']) && $item['reply_to_nickname'] !== null && $item['reply_to_nickname'] !== '')
+            ? $item['reply_to_nickname'] : null;
     }
     unset($item);
 
@@ -154,9 +177,10 @@ if ($method === 'GET') {
 
     $page = isset($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
     $limit = isset($_GET['limit']) ? max(1, min(50, (int)$_GET['limit'])) : 20;
+    $viewerId = authenticateUser($db);
 
     try {
-        $data = fetchComments($db, $targetId, $page, $limit, $type);
+        $data = fetchComments($db, $targetId, $page, $limit, $type, $viewerId);
         echo json_encode(array(
             "message" => "获取成功",
             "code" => 200,
@@ -273,6 +297,13 @@ if ($method === 'POST') {
         exit;
     }
 
+    // 敏感词校验（词表与 messages.php 一致）
+    if (containsSensitiveWord($content)) {
+        http_response_code(400);
+        echo json_encode(array("message" => "内容包含敏感词", "code" => 400), JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
     try {
         // 目标必须存在
         if ($type === 'content') {
@@ -299,6 +330,39 @@ if ($method === 'POST') {
                 echo json_encode(array("message" => "被回复的评论不存在", "code" => 400), JSON_UNESCAPED_UNICODE);
                 exit;
             }
+        }
+
+        // 被拉黑校验：内容/文章作者（或回复的父评论作者）拉黑了当前用户 → 403
+        $pAuthorId = 0;
+        if ($parentId > 0) {
+            $pAuthorSt = $db->prepare("SELECT user_id FROM comments WHERE id = ? LIMIT 1");
+            $pAuthorSt->execute(array($parentId));
+            $pAuthorId = (int)$pAuthorSt->fetchColumn();
+        }
+        $authorSt = $db->prepare(($type === 'content')
+            ? "SELECT user_id FROM content WHERE id = ? LIMIT 1"
+            : "SELECT user_id FROM articles WHERE id = ? LIMIT 1");
+        $authorSt->execute(array($targetId));
+        $authorId = (int)$authorSt->fetchColumn();
+        foreach (array_unique(array_filter(array($authorId, $pAuthorId))) as $targetAuthor) {
+            if ($targetAuthor === $userId) continue;
+            $blkSt = $db->prepare("SELECT id FROM user_blocks WHERE user_id = ? AND blocked_id = ? LIMIT 1");
+            $blkSt->execute(array($targetAuthor, $userId));
+            if ($blkSt->fetchColumn()) {
+                http_response_code(403);
+                echo json_encode(array("message" => "你已被对方拉黑，无法评论", "code" => 403), JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+        }
+
+        // 1 秒防连点：同一用户两次评论间隔 < 1 秒返回 429
+        $lastSt = $db->prepare("SELECT created_at FROM comments WHERE user_id = ? ORDER BY id DESC LIMIT 1");
+        $lastSt->execute(array($userId));
+        $lastAt = $lastSt->fetchColumn();
+        if ($lastAt && (time() - strtotime($lastAt)) < 1) {
+            http_response_code(429);
+            echo json_encode(array("message" => "评论太频繁，请稍后再试", "code" => 429), JSON_UNESCAPED_UNICODE);
+            exit;
         }
 
         // 限流：同 IP 5 分钟内最多 20 条评论
@@ -335,6 +399,15 @@ if ($method === 'POST') {
         } else {
             $db->prepare("UPDATE articles SET comments = comments + 1 WHERE id = ?")
                 ->execute(array($targetId));
+        }
+
+        // 通知：评论 → 内容/文章作者；回复 → 父评论作者（不通知自己；未读去重）
+        $notifContentId = ($type === 'content') ? $targetId : null;
+        if ($authorId > 0) {
+            createNotification($db, $authorId, 'comment', $userId, $notifContentId, $commentId);
+        }
+        if ($parentId > 0 && $pAuthorId > 0) {
+            createNotification($db, $pAuthorId, 'comment', $userId, $notifContentId, $commentId);
         }
 
         // 返回新评论（含用户信息）

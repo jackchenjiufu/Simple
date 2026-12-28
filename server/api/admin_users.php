@@ -1,10 +1,8 @@
 <?php
 // 启动session，用于管理员认证
-require_once __DIR__ . '/../config/Session.php';
-Session::start();
+if (session_status() === PHP_SESSION_NONE) session_start();
 require_once __DIR__ . "/cors_headers.php";
 require_once __DIR__ . '/admin_auth.php';
-require_once __DIR__ . '/../config/TokenAuth.php';
 checkAdminAuth("manage_users");
 
 // 引入数据库连接类
@@ -181,10 +179,6 @@ switch ($method) {
             $stmt = $db->prepare($query);
 
             if ($stmt->execute($params)) {
-                // 改了用户名时失效其 token 缓存（缓存里含 username，下次校验自动重新回填）
-                if (isset($data->username)) {
-                    TokenAuth::forgetUserToken($db, $data->id);
-                }
                 http_response_code(200);
                 echo json_encode(array("message" => "更新成功", "code" => 200));
             } else {
@@ -205,8 +199,6 @@ switch ($method) {
             echo json_encode(array("message" => "ID不能为空", "code" => 400));
             exit;
         }
-        // 删除用户前失效其 token 缓存（避免已删用户的 token 在缓存 TTL 内仍被认作登录）
-        TokenAuth::forgetUserToken($db, $id);
         $query = "DELETE FROM users WHERE id = :id";
         $stmt = $db->prepare($query);
         $stmt->bindParam(":id", $id);

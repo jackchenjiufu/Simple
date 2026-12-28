@@ -30,14 +30,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     exit();
 }
 
-// 数据库连接（凭据由 server/config/.env 提供，禁止硬编码）
-require_once __DIR__ . '/../config/Database.php';
+// 数据库配置
+$host = 'localhost';
+$dbname = 'doo-app';
+$username = 'root';
+$password = '320722';
 
+// 连接数据库
 try {
-    $database = new Database();
-    $pdo = $database->getConnection();
-} catch (Exception $e) {
-    echo json_encode(['code' => 500, 'message' => '数据库连接失败']);
+    $pdo = new PDO("mysql:host=$host;dbname=$dbname;charset=utf8", $username, $password);
+    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+} catch (PDOException $e) {
+    echo json_encode(['code' => 500, 'message' => '数据库连接失败：' . $e->getMessage()]);
     exit;
 }
 

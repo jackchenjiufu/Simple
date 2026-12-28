@@ -3,12 +3,6 @@
 // 设置响应内容类型为JSON
 header("Content-Type: application/json; charset=UTF-8");
 
-// 管理员鉴权（版本管理属后台功能，不再匿名开放）
-require_once __DIR__ . '/../config/Session.php';
-Session::start();
-require_once __DIR__ . '/admin_auth.php';
-checkAdminAuth();
-
 // 引入数据库连接类
 include_once __DIR__ . '/../config/Database.php';
 
@@ -19,7 +13,7 @@ try {
     $db = $database->getConnection();
 
     // 准备SQL查询语句，查询所有版本，按ID降序排列
-    $query = "SELECT id, version, description, download_url, created_at FROM app_versions ORDER BY id DESC";
+    $query = "SELECT id, version, description, download_url, created_at FROM app_versions WHERE update_type='apk' ORDER BY id DESC";
     // 预处理SQL语句
     $stmt = $db->prepare($query);
     // 执行查询
@@ -36,16 +30,20 @@ try {
         $item['file_size'] = $item['file_size'] ?? '';
         
         // 确保下载URL是完整的
+        // 三种历史写法都要兼容：完整URL / 带路径的 /doo/server/downloads/x.apk / 纯文件名 x.apk
         if (!empty($item['download_url'])) {
-            // 如果下载URL不是完整的URL，添加前缀
-            if (strpos($item['download_url'], 'http://') !== 0 && strpos($item['download_url'], 'https://') !== 0) {
-                $baseUrl = Config::get('api.download_base_url', '');
-                if ($baseUrl === '' && isset($_SERVER['HTTP_HOST'])) {
-                    $baseUrl = 'http://' . $_SERVER['HTTP_HOST'] . '/doo/server';
-                }
-                $item['downloadUrl'] = rtrim($baseUrl, '/') . '/downloads/' . $item['download_url'];
+            $u = trim($item['download_url']);
+            if (preg_match('#^https?://#i', $u)) {
+                $item['downloadUrl'] = $u;
             } else {
-                $item['downloadUrl'] = $item['download_url'];
+                // DOWNLOAD_BASE_URL 本身已含 /downloads/，这里只补文件名，别再加一层
+                $baseUrl = rtrim(Config::get('api.download_base_url', ''), '/');
+                if ($baseUrl === '') {
+                    $baseUrl = 'http://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . '/doo/server/downloads';
+                } elseif (substr($baseUrl, -9) !== 'downloads') {
+                    $baseUrl .= '/downloads';
+                }
+                $item['downloadUrl'] = $baseUrl . '/' . basename($u);
             }
         } else {
             $item['downloadUrl'] = '';
@@ -58,8 +56,10 @@ try {
     echo json_encode(array("message" => "获取成功", "code" => 200, "data" => $result), JSON_UNESCAPED_UNICODE);
 
 } catch (Exception $e) {
-    error_log("[get_versions] " . $e->getMessage());
+    // 捕获异常
+    // 返回500错误状态码
     http_response_code(500);
-    echo json_encode(array("message" => "获取失败", "code" => 500), JSON_UNESCAPED_UNICODE);
+    // 返回错误信息
+    echo json_encode(array("message" => "获取失败", "code" => 500, "error" => $e->getMessage()), JSON_UNESCAPED_UNICODE);
 }
 ?>

@@ -25,8 +25,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 }
 
 // 管理员鉴权（手动触发热搜需要管理员权限）
-require_once __DIR__ . '/../config/Session.php';
-Session::start();
+if (session_status() === PHP_SESSION_NONE) session_start();
 require_once __DIR__ . '/admin_auth.php';
 checkAdminAuth();
 
@@ -100,11 +99,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
  * @return array 热搜数据数组
  */
 function crawlHotsearch() {
-    // 从日本服务器(YOUR_NEWS_SERVER_IP)拉取国际新闻数据
+    // 从日本服务器(47.74.27.197)拉取国际新闻数据
     $hotsearchData = array();
 
     try {
-        $apiUrl = "http://YOUR_NEWS_SERVER_IP/intl_news.json";
+        $apiUrl = "http://47.74.27.197/intl_news.json";
 
         $ch = curl_init();
         curl_setopt($ch, CURLOPT_URL, $apiUrl);
@@ -171,7 +170,8 @@ function formatHotsearchData($hotsearchData) {
         );
     }
     require_once __DIR__ . '/../sql/article_writer.php';
-    return writeArticle('国际新闻', $items);
+    require_once __DIR__ . '/../sql/ai_article_writer.php';
+    return aiWriteHotArticle('国际新闻', $items);
 }
 
 /**
@@ -192,18 +192,13 @@ function translateTitles($hotsearchData, $indexes = array()) {
         }
     }
 
-    // API Key 来自环境变量 DEEPSEEK_API_KEY（server/config/.env），禁止硬编码
-    $apiKey = Config::get('ai.api_key');
-    if (empty($apiKey)) {
-        return $result; // 未配置 API Key 时跳过翻译，保留原标题
-    }
-
     // 分批翻译（每批10条，避免超长）
     $batches = array_chunk($titles, 10);
     $all = array();
     foreach ($batches as $batch) {
         $prompt = "将以下英文新闻标题翻译成简洁的中文标题，每行一个，直接输出翻译结果，不要编号、不要引号、不要解释：" . PHP_EOL . implode(PHP_EOL, $batch);
 
+        $apiKey = getenv("DEEPSEEK_API_KEY") ?: ""; // 脱敏：原为硬编码密钥
         $payload = json_encode(array(
             "model" => "deepseek-chat",
             "messages" => array(

@@ -10,8 +10,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     exit;
 }
 
-require_once __DIR__ . '/../config/Session.php';
-Session::start();
+if (session_status() === PHP_SESSION_NONE) session_start();
 require_once __DIR__ . '/admin_auth.php';
 checkAdminAuth();
 
@@ -78,11 +77,11 @@ try {
     }
 
 } catch (Exception $e) {
-    error_log("[update_version] " . $e->getMessage());
     http_response_code(500);
     echo json_encode(array(
         "message" => "更新失败",
-        "code" => 500
+        "code" => 500,
+        "error" => $e->getMessage()
     ), JSON_UNESCAPED_UNICODE);
 }
 ?>

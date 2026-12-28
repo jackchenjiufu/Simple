@@ -16,31 +16,19 @@
  *   php tag_glm.php cli [limit] [force] [filter]
  *   filter: goo = 只打 Goo 迁移图（image_url 含 6060）；other = 只打未分类；空 = 全部
  */
-if (session_status() === PHP_SESSION_NONE) {
-    require_once __DIR__ . '/../config/Session.php';
-    Session::start();
-}
+if (session_status() === PHP_SESSION_NONE) session_start();
+require_once __DIR__ . '/cors_headers.php';
 require_once __DIR__ . '/../config/Config.php';
+
+$isCli = (php_sapi_name() === 'cli');
+if (!$isCli) {
+    require_once __DIR__ . '/admin_auth.php';
+    checkAdminAuth('manage_content');
+}
 require_once __DIR__ . '/../config/Database.php';
 
-// ── 入口判定：区分「直接访问本文件」与「被其它脚本 require 作为函数库」──
-// 之前没有守卫：admin_recommend.php / admin_content.php 顶层 require 本文件后，
-// 本文件会继续读取 php://input 执行 HTTP 分发（一次点击调 GLM 两次 + 输出两段 JSON 拼接）。
-// 现在只有直接请求本文件（或经 index.php 路由到本文件）才走 HTTP 分发；
-// 被 require 时直接 return，仅保留函数定义（PHP 编译期声明，宿主可直接调用）。
-$isCli = (php_sapi_name() === 'cli');
-$selfFile = realpath(__FILE__);
-$scriptFile = realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? ''));
-// 兼容 .htaccess 把 /api/*.php 重写到 index.php 再 require 本文件的路径（此时 $resource 为路由名）
-$viaIndexRouter = !$isCli
-    && $scriptFile !== false
-    && basename($scriptFile) === 'index.php'
-    && isset($resource) && $resource === basename(__FILE__, '.php');
-$isDirectHttp = !$isCli && (($scriptFile !== false && $scriptFile === $selfFile) || $viaIndexRouter);
-$isDirectCli = $isCli && isset($argv[0]) && realpath($argv[0]) === $selfFile;
-
 // ── CLI 模式（仅直接执行 php tag_glm.php 时触发，被 require 时不跑）──
-if ($isDirectCli) {
+if ($isCli && isset($argv[0]) && realpath($argv[0]) === __FILE__) {
     $args = array_slice($argv, 1);
     $cmd = $args[0] ?? 'tag_all';
     if ($cmd === 'moderate_all') {
@@ -60,16 +48,7 @@ if ($isDirectCli) {
     exit;
 }
 
-// 被其它 PHP 脚本 require：只加载函数，不执行鉴权/HTTP 分发/输出
-if (!$isDirectHttp) {
-    return;
-}
-
-// ── HTTP 模式（仅直接访问本文件时）──
-require_once __DIR__ . '/cors_headers.php';
-require_once __DIR__ . '/admin_auth.php';
-checkAdminAuth('manage_content');
-
+// ── HTTP 模式 ──
 $input = json_decode(file_get_contents('php://input'), true);
 if (!is_array($input)) $input = [];
 $action = $input['action'] ?? 'tag_image';

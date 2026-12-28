@@ -4,10 +4,13 @@
  * GET:    举报列表（分页 + 状态筛选 + 搜索）
  * PUT:    处理 / 驳回
  * DELETE: 删除举报记录
+ *
+ * v1 增补（全栈）：支持 content 举报对象（target_name 取 content.title）；
+ * 举报原因枚举（spam/porn/abuse/infringement/other）输出中文 reason_label，
+ * 并把 reason 统一替换为展示用中文文案（原枚举值保留在 reason_code）。
  */
 
-require_once __DIR__ . '/../config/Session.php';
-Session::start();
+if (session_status() === PHP_SESSION_NONE) session_start();
 require_once __DIR__ . "/cors_headers.php";
 require_once __DIR__ . '/admin_auth.php';
 
@@ -20,12 +23,26 @@ $db = $database->getConnection();
 
 $method = $_SERVER['REQUEST_METHOD'];
 
+// 举报原因枚举 → 中文展示（PRD v1.0 §6.3）
+function reportReasonLabel($reason) {
+    $map = array(
+        'spam'         => '垃圾广告',
+        'porn'         => '色情低俗',
+        'abuse'        => '人身攻击',
+        'infringement' => '侵权',
+        'other'        => '其他',
+    );
+    $key = strtolower(trim((string)$reason));
+    return isset($map[$key]) ? $map[$key] : (string)$reason;
+}
+
 // 目标信息字段（按类型 JOIN）
 function targetSelect() {
     return "CASE r.target_type
         WHEN 'user' THEN u2.username
         WHEN 'message' THEN CONCAT('消息#', r.target_id)
         WHEN 'article' THEN a.title
+        WHEN 'content' THEN LEFT(co.title, 50)
         WHEN 'comment' THEN LEFT(c.content, 50)
         ELSE CONCAT(r.target_type, '#', r.target_id)
     END AS target_name";
@@ -46,17 +63,31 @@ switch ($method) {
             $where[] = "r.status = :status";
             $params[':status'] = $status;
         }
-        if ($type !== '' && in_array($type, array('user', 'message', 'article', 'comment'), true)) {
+        if ($type !== '' && in_array($type, array('user', 'message', 'article', 'comment', 'content'), true)) {
             $where[] = "r.target_type = :type";
             $params[':type'] = $type;
         }
         if ($search !== '') {
-            $where[] = "(r.reason LIKE :kw1 OR r.detail LIKE :kw2 OR u1.username LIKE :kw3 OR u2.username LIKE :kw4)";
             $kw = '%' . $search . '%';
+            $where[] = "(r.reason LIKE :kw1 OR r.detail LIKE :kw2 OR u1.username LIKE :kw3 OR u2.username LIKE :kw4)";
             $params[':kw1'] = $kw;
             $params[':kw2'] = $kw;
             $params[':kw3'] = $kw;
             $params[':kw4'] = $kw;
+            // 按中文原因名搜索时映射回枚举值
+            $matchedCodes = array();
+            foreach (array('spam' => '垃圾广告', 'porn' => '色情低俗', 'abuse' => '人身攻击', 'infringement' => '侵权', 'other' => '其他') as $code => $label) {
+                if (mb_strpos($label, $search) !== false) $matchedCodes[] = $code;
+            }
+            if (!empty($matchedCodes)) {
+                $holders = array();
+                foreach ($matchedCodes as $i => $code) {
+                    $k = ':rc' . $i;
+                    $holders[] = $k;
+                    $params[$k] = $code;
+                }
+                $where[count($where) - 1] = "(r.reason LIKE :kw1 OR r.detail LIKE :kw2 OR u1.username LIKE :kw3 OR u2.username LIKE :kw4 OR r.reason IN (" . implode(',', $holders) . "))";
+            }
         }
         $whereSql = empty($where) ? '' : ' WHERE ' . implode(' AND ', $where);
 
@@ -66,6 +97,7 @@ switch ($method) {
                   LEFT JOIN users u1 ON r.reporter_id = u1.id
                   LEFT JOIN users u2 ON r.target_type = 'user' AND r.target_id = u2.id
                   LEFT JOIN articles a ON r.target_type = 'article' AND r.target_id = a.id
+                  LEFT JOIN content co ON r.target_type = 'content' AND r.target_id = co.id
                   LEFT JOIN comments c ON r.target_type = 'comment' AND r.target_id = c.id
                   $whereSql
                   ORDER BY r.status ASC, r.id DESC
@@ -78,6 +110,11 @@ switch ($method) {
         $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
         $stmt->execute();
         $result = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($result as $i => $row) {
+            $result[$i]['reason_code'] = isset($row['reason']) ? $row['reason'] : '';
+            $result[$i]['reason_label'] = reportReasonLabel(isset($row['reason']) ? $row['reason'] : '');
+            $result[$i]['reason'] = $result[$i]['reason_label'];
+        }
 
         $countQuery = "SELECT COUNT(*) as total FROM reports r
                        LEFT JOIN users u1 ON r.reporter_id = u1.id

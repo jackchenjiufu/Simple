@@ -1,8 +1,7 @@
 <?php
 require_once __DIR__ . '/cors_headers.php';
 require_once __DIR__ . '/../config/Cache.php';
-require_once __DIR__ . '/../config/Session.php';
-Session::start();
+if (session_status() === PHP_SESSION_NONE) session_start();
 header("Content-Type: application/json; charset=UTF-8");
 
 try {
@@ -17,13 +16,20 @@ try {
     } else {
         $input = $_GET;
     }
+    if (!is_array($input)) $input = array();
     
     if ($method === 'POST') {
         $action = isset($input['action']) ? $input['action'] : '';
         
         if ($action === 'get_announcements') {
-            $result = Cache::remember('announcements:list', 300, function () use ($db) {
-                $query = "SELECT id, title, content, created_at FROM announcements ORDER BY created_at DESC";
+            // v1：支持 only_active=1 只返回启用中的公告；输出 is_active/is_pinned/sort_order 供后台管理
+            $onlyActive = !empty($input['only_active']) && (string)$input['only_active'] === '1';
+            $cacheKey = $onlyActive ? 'announcements:list:active' : 'announcements:list';
+            $result = Cache::remember($cacheKey, 300, function () use ($db, $onlyActive) {
+                $where = $onlyActive ? " WHERE is_active = 1" : "";
+                $query = "SELECT id, title, content, created_at, updated_at, is_active, is_pinned, sort_order
+                          FROM announcements" . $where . "
+                          ORDER BY is_pinned DESC, sort_order DESC, created_at DESC";
                 $stmt = $db->prepare($query);
                 $stmt->execute();
                 return $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -50,10 +56,15 @@ try {
                 ), JSON_UNESCAPED_UNICODE);
                 exit;
             }
+
+            // v1：可选启用状态 / 置顶 / 排序（缺省 启用=1、置顶=0、排序=0，行为与旧版一致）
+            $isActive = isset($input['is_active']) ? ((int)$input['is_active'] ? 1 : 0) : 1;
+            $isPinned = isset($input['is_pinned']) ? ((int)$input['is_pinned'] ? 1 : 0) : 0;
+            $sortOrder = isset($input['sort_order']) ? (int)$input['sort_order'] : 0;
             
-            $query = "INSERT INTO announcements (title, content, created_at) VALUES (?, ?, NOW())";
+            $query = "INSERT INTO announcements (title, content, is_active, is_pinned, sort_order, created_at) VALUES (?, ?, ?, ?, ?, NOW())";
             $stmt = $db->prepare($query);
-            $stmt->execute([$title, $content]);
+            $stmt->execute([$title, $content, $isActive, $isPinned, $sortOrder]);
             Cache::forget('announcements:*');
 
             http_response_code(201);
@@ -75,9 +86,26 @@ try {
                 exit;
             }
 
-            $query = "UPDATE announcements SET title = ?, content = ? WHERE id = ?";
+            // v1：可选更新 is_active / is_pinned / sort_order；未传的字段保持原值
+            $sets = array("title = ?", "content = ?");
+            $params = array($title, $content);
+            if (isset($input['is_active'])) {
+                $sets[] = "is_active = ?";
+                $params[] = (int)$input['is_active'] ? 1 : 0;
+            }
+            if (isset($input['is_pinned'])) {
+                $sets[] = "is_pinned = ?";
+                $params[] = (int)$input['is_pinned'] ? 1 : 0;
+            }
+            if (isset($input['sort_order'])) {
+                $sets[] = "sort_order = ?";
+                $params[] = (int)$input['sort_order'];
+            }
+            $params[] = $id;
+
+            $query = "UPDATE announcements SET " . implode(', ', $sets) . " WHERE id = ?";
             $stmt = $db->prepare($query);
-            $stmt->execute([$title, $content, $id]);
+            $stmt->execute($params);
             Cache::forget('announcements:*');
 
             http_response_code(200);

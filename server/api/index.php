@@ -11,8 +11,7 @@
  */
 // 安全启动会话（避免被 require 的子文件重复触发 E_NOTICE）
 if (session_status() === PHP_SESSION_NONE) {
-    require_once __DIR__ . '/../config/Session.php';
-    Session::start();
+    session_start();
 }
 
 // === 引导：加载核心组件 ===
@@ -22,7 +21,6 @@ require_once __DIR__ . '/../middleware/CorsMiddleware.php';
 require_once __DIR__ . '/../middleware/LogMiddleware.php';
 require_once __DIR__ . '/../middleware/ErrorMiddleware.php';
 require_once __DIR__ . '/../middleware/AuthMiddleware.php';
-require_once __DIR__ . '/../config/TokenAuth.php';
 require_once __DIR__ . '/../services/UserService.php';
 require_once __DIR__ . '/../services/ContentService.php';
 
@@ -87,21 +85,8 @@ $resourceId = $segments[1] ?? null;
 // === 版本响应头（中间件链已构建、任何业务输出之前）===
 header('X-API-Version: v' . $apiVersion);
 
-// === 资源名白名单校验（只允许字母/数字/下划线，防路径穿越与畸形路由）===
-if ($resource !== '' && !preg_match('/^[A-Za-z0-9_]+$/', $resource)) {
-    http_response_code(404);
-    echo json_encode(['code' => 404, 'message' => '资源不存在: ' . $resource], JSON_UNESCAPED_UNICODE);
-    exit;
-}
-
 // === 路由分发 ===
 try {
-// API 版本 >= 2 且 v2/<resource>.php 存在时，优先加载 v2 真实实现（对所有资源生效，
-// 包括下方 switch 里的 RESTful 路由与文件路由）；没有 v2 文件的接口继续走 v1 fallback。
-$v2File = ($apiVersion >= 2 && $resource !== '') ? __DIR__ . '/v2/' . $resource . '.php' : '';
-if ($v2File !== '' && is_file($v2File)) {
-    require $v2File;
-} else {
 switch ($resource) {
     // ── RESTful 路由（已有 Service 层的核心模块）──
     case 'auth':
@@ -175,7 +160,6 @@ switch ($resource) {
     case 'crawl_douyin_hotsearch':
     case 'crawl_hotsearch':
     case 'crawl_images':
-    case 'logout':
     case 'admin_login':
     case 'admin_logout':
     case 'admin_users':
@@ -219,7 +203,13 @@ switch ($resource) {
     case 'admin_api_version':
     case 'system_cache':
         $file = __DIR__ . '/' . $resource . '.php';
-        // v2 优先已在 switch 之前统一处理（见上方 $v2File），此处为 v1 fallback
+        // API 版本 >= 2 且 v2/ 目录存在同名文件时，优先 require v2 版本；否则回退根目录原文件
+        if ($apiVersion >= 2) {
+            $v2File = __DIR__ . '/v2/' . $resource . '.php';
+            if (file_exists($v2File)) {
+                $file = $v2File;
+            }
+        }
         if (file_exists($file)) {
             require $file;
         } else {
@@ -231,9 +221,15 @@ switch ($resource) {
     default:
         // ── 透明分发：任何未显式路由的 *.php 接口，按文件存在直接 require ──
         // 消除「switch 白名单漏收 → 404」的隐患：
-        // 只要 api/x.php 在磁盘上，就透明放行（v2 优先已在 switch 之前统一处理）。
+        // 只要 api/x.php（v2 请求且 v2/x.php 存在则优先）在磁盘上，就透明放行。
         // 这使 nginx 重写进本引擎后，所有现存/新增接口都不会被 default 吞掉。
         $file = __DIR__ . '/' . $resource . '.php';
+        if ($apiVersion >= 2) {
+            $v2File = __DIR__ . '/v2/' . $resource . '.php';
+            if (is_file($v2File)) {
+                $file = $v2File;
+            }
+        }
         if (is_file($file)) {
             require $file;
         } else {
@@ -244,7 +240,6 @@ switch ($resource) {
             ], JSON_UNESCAPED_UNICODE);
         }
         break;
-}
 }
 } catch (Throwable $e) {
     // 统一兜底：处理器内未捕获的异常/错误 → JSON 500（细节仅在调试模式暴露）
@@ -325,22 +320,7 @@ function handleAuth($method, $id, $data = null) {
 
         case 'logout':
             if ($method !== 'POST') { methodNotAllowed(); return; }
-            // 带 Bearer token 时一并作废该 token（清 Redis 缓存 + 置空 users.auth_token）
-            $authHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
-            if ($authHeader !== '' && stripos($authHeader, 'Bearer ') === 0) {
-                $tk = trim(substr($authHeader, 7));
-                if ($tk !== '') {
-                    try {
-                        $dbOut = (new Database())->getConnection();
-                        TokenAuth::revokeToken($dbOut, $tk);
-                    } catch (Throwable $e) {
-                        TokenAuth::forgetToken($tk);
-                    }
-                }
-            }
-            if (session_status() === PHP_SESSION_ACTIVE) {
-                session_destroy();
-            }
+            session_destroy();
             http_response_code(200);
             echo json_encode(['code' => 200, 'message' => '登出成功'], JSON_UNESCAPED_UNICODE);
             break;
@@ -412,8 +392,9 @@ function handleUsers($method, $id, $data = null) {
  * 内容处理: GET content (列表/详情), POST (创建), PUT (更新), DELETE (删除)
  */
 function handleContent($method, $id, $data = null) {
-    global $contentService;
-    if ($data === null) $data = readJsonBody();
+    global $db, $contentService;
+    // index.php 传入的 $data 恒为 []（延迟读取），此处统一读取 JSON body
+    if (empty($data)) $data = readJsonBody();
     // 兼容 /api/content.php?id=1 风格
     if (!$id && isset($_GET['id'])) $id = (int)$_GET['id'];
 
@@ -429,13 +410,50 @@ function handleContent($method, $id, $data = null) {
                     echo json_encode(['code' => 404, 'message' => '内容不存在'], JSON_UNESCAPED_UNICODE);
                 }
             } else {
+                $sort = isset($_GET['sort']) ? $_GET['sort'] : '';
+                if ($sort !== '' && $sort !== 'simple') {
+                    http_response_code(400);
+                    echo json_encode(['code' => 400, 'message' => 'sort 参数无效'], JSON_UNESCAPED_UNICODE);
+                    return;
+                }
                 $filters = [];
                 if (isset($_GET['type'])) $filters['type'] = $_GET['type'];
                 if (isset($_GET['category'])) $filters['category'] = $_GET['category'];
-                if (isset($_GET['status'])) $filters['status'] = $_GET['status'];
-                $page = (int)($_GET['page'] ?? 1);
-                $pageSize = (int)($_GET['pageSize'] ?? 10);
+                $filters['status'] = isset($_GET['status']) && $_GET['status'] !== '' ? $_GET['status'] : 'published';
+                if ($sort === 'simple') $filters['sort'] = 'simple';
+
+                // 分页：兼容旧 page/pageSize/limit/offset 与新 page_size
+                $page = isset($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
+                $pageSize = null;
+                if (isset($_GET['page_size']) && $_GET['page_size'] !== '') $pageSize = (int)$_GET['page_size'];
+                elseif (isset($_GET['pageSize']) && $_GET['pageSize'] !== '') $pageSize = (int)$_GET['pageSize'];
+                elseif (isset($_GET['limit']) && $_GET['limit'] !== '') $pageSize = (int)$_GET['limit'];
+                if ($pageSize === null) $pageSize = 10; // 旧默认
+                $pageSize = max(1, min(100, $pageSize));
+                if (isset($_GET['offset']) && $_GET['offset'] !== '' && !isset($_GET['page'])) {
+                    $offsetReq = max(0, (int)$_GET['offset']);
+                    $page = (int)floor($offsetReq / max(1, $pageSize)) + 1;
+                }
+
                 $result = $contentService->getContentList($filters, $page, $pageSize);
+                $list = $result['contentList'];
+                $total = (int)$result['pagination']['total'];
+                $offset = ($page - 1) * $pageSize;
+                $hasMore = ($offset + $pageSize) < $total;
+
+                // 旧结构（contentList/pagination）保留；同时补齐 OpenAPI 字段，新旧客户端都可用
+                $result['pagination']['page_size'] = $pageSize;
+                $result['pagination']['limit'] = $pageSize;
+                $result['pagination']['offset'] = $offset;
+                $result['pagination']['has_more'] = $hasMore;
+                $result['contents'] = $list;
+                $result['total'] = $total;
+                $result['limit'] = $pageSize;
+                $result['offset'] = $offset;
+                $result['page'] = $page;
+                $result['page_size'] = $pageSize;
+                $result['has_more'] = $hasMore;
+
                 http_response_code(200);
                 echo json_encode(['code' => 200, 'message' => '获取成功', 'data' => $result], JSON_UNESCAPED_UNICODE);
             }
@@ -443,6 +461,94 @@ function handleContent($method, $id, $data = null) {
 
         case 'POST':
             $userId = $_SESSION['user_id'] ?? null;
+
+            // ===== 图文发帖 type=image（OpenAPI v1.0.0；不带 type 走旧逻辑）=====
+            if (isset($data['type']) && $data['type'] === 'image') {
+                if (!$userId) { unauthorized(); return; }
+                $title = isset($data['title']) && is_string($data['title']) ? trim($data['title']) : '';
+                $body = isset($data['content']) && is_string($data['content']) ? trim($data['content']) : '';
+                $rawImages = isset($data['images']) && is_array($data['images']) ? $data['images'] : [];
+                $images = [];
+                foreach ($rawImages as $u) {
+                    if (is_string($u) && trim($u) !== '') $images[] = trim($u);
+                }
+                $rawTags = $data['tags'] ?? [];
+                $tagList = [];
+                if (is_string($rawTags)) {
+                    foreach (preg_split('/[,，]/u', $rawTags) as $t) {
+                        if (trim($t) !== '') $tagList[] = trim($t);
+                    }
+                } elseif (is_array($rawTags)) {
+                    foreach ($rawTags as $t) {
+                        if (is_string($t) && trim($t) !== '') $tagList[] = trim($t);
+                    }
+                }
+                $category = isset($data['category']) && is_string($data['category']) && trim($data['category']) !== ''
+                    ? trim($data['category']) : 'photography';
+
+                $fail = function ($msg) {
+                    http_response_code(400);
+                    echo json_encode(['code' => 400, 'message' => $msg], JSON_UNESCAPED_UNICODE);
+                };
+                if (mb_strlen($title, 'UTF-8') > 40) { $fail('标题最多40字'); return; }
+                $bodyLen = mb_strlen($body, 'UTF-8');
+                if ($bodyLen < 1 || $bodyLen > 1000) { $fail('内容需1-1000字'); return; }
+                if (count($images) > 9) { $fail('图片最多9张'); return; }
+                if (count($tagList) > 3) { $fail('标签最多3个'); return; }
+
+                $imagesJson = json_encode(array_values($images), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                $tagsStr = implode(',', array_slice($tagList, 0, 3));
+                $stmt = $db->prepare("INSERT INTO content (user_id, title, content, image_url, images, video_url, tags, category, status, source) VALUES (?, ?, ?, ?, ?, '', ?, ?, 'published', 'doo')");
+                $stmt->execute([$userId, $title, $body, $images[0] ?? '', $imagesJson, $tagsStr, $category]);
+                $newId = (int)$db->lastInsertId();
+                $created = $contentService->getContentDetail($newId);
+                http_response_code(201);
+                echo json_encode(['code' => 201, 'message' => '发布成功', 'data' => $created], JSON_UNESCAPED_UNICODE);
+                return;
+            }
+
+            // ===== 视频发帖 type=video（OpenAPI v1.0.4；不带 type 走旧逻辑）=====
+            if (isset($data['type']) && $data['type'] === 'video') {
+                if (!$userId) { unauthorized(); return; }
+                $title = isset($data['title']) && is_string($data['title']) ? trim($data['title']) : '';
+                $body = isset($data['content']) && is_string($data['content']) ? trim($data['content']) : '';
+                $videoUrl = isset($data['video_url']) && is_string($data['video_url']) ? trim($data['video_url']) : '';
+                $coverUrl = isset($data['image_url']) && is_string($data['image_url']) ? trim($data['image_url']) : '';
+                $rawTags = $data['tags'] ?? [];
+                $tagList = [];
+                if (is_string($rawTags)) {
+                    foreach (preg_split('/[,，]/u', $rawTags) as $t) {
+                        if (trim($t) !== '') $tagList[] = trim($t);
+                    }
+                } elseif (is_array($rawTags)) {
+                    foreach ($rawTags as $t) {
+                        if (is_string($t) && trim($t) !== '') $tagList[] = trim($t);
+                    }
+                }
+                $category = isset($data['category']) && is_string($data['category']) && trim($data['category']) !== ''
+                    ? trim($data['category']) : 'photography';
+
+                $fail = function ($msg) {
+                    http_response_code(400);
+                    echo json_encode(['code' => 400, 'message' => $msg], JSON_UNESCAPED_UNICODE);
+                };
+                if ($videoUrl === '') { $fail('缺少视频地址'); return; }
+                if (mb_strlen($videoUrl, 'UTF-8') > 255 || mb_strlen($coverUrl, 'UTF-8') > 255) { $fail('地址过长'); return; }
+                if (mb_strlen($title, 'UTF-8') > 40) { $fail('标题最多40字'); return; }
+                $bodyLen = mb_strlen($body, 'UTF-8');
+                if ($bodyLen > 1000) { $fail('内容最多1000字'); return; }
+                if (count($tagList) > 3) { $fail('标签最多3个'); return; }
+
+                $tagsStr = implode(',', array_slice($tagList, 0, 3));
+                $stmt = $db->prepare("INSERT INTO content (user_id, title, content, image_url, images, video_url, tags, category, status, source) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, 'published', 'doo')");
+                $stmt->execute([$userId, $title, $body, $coverUrl, $videoUrl, $tagsStr, $category]);
+                $newId = (int)$db->lastInsertId();
+                $created = $contentService->getContentDetail($newId);
+                http_response_code(201);
+                echo json_encode(['code' => 201, 'message' => '发布成功', 'data' => $created], JSON_UNESCAPED_UNICODE);
+                return;
+            }
+
             if (!$userId) { unauthorized(); return; }
             if (empty($data['title'])) {
                 http_response_code(400);
@@ -527,11 +633,12 @@ function resolveBearerAuth($db) {
     if ($auth === '' || stripos($auth, 'Bearer ') !== 0) return;
     $token = trim(substr($auth, 7));
     if ($token === '' || strlen($token) < 32 || !ctype_xdigit($token)) return;
-    // token → 用户走 TokenAuth（Redis 缓存优先，未命中/Redis 不可用查库）
-    $u = TokenAuth::findUserByToken($db, $token);
+    $stmt = $db->prepare("SELECT id, username FROM users WHERE auth_token = ? UNION ALL SELECT u.id, u.username FROM users u JOIN user_tokens ut ON ut.user_id = u.id WHERE ut.token = ? LIMIT 1");
+    $stmt->execute([$token, $token]);
+    $u = $stmt->fetch(PDO::FETCH_ASSOC);
     if ($u && !isset($_SESSION['user_id'])) {
         $_SESSION['user_id'] = (int)$u['id'];
-        $_SESSION['username'] = isset($u['username']) ? $u['username'] : '';
+        $_SESSION['username'] = $u['username'];
     }
 }
 function unauthorized() {

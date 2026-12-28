@@ -21,7 +21,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $config = [
             'enabled' => 1, 'title' => 'Simple Server',
             'subtitle' => '加载中...', 'logo_url' => '',
-            'delay_ms' => 300, 'bg_color' => '#ffffff', 'image_url' => ''
+            'delay_ms' => 300, 'bg_color' => '#ffffff', 'title_color' => '#ffffff', 'subtitle_color' => 'rgba(255,255,255,0.7)', 'image_url' => ''
         ];
     }
     echo json_encode(["code" => 200, "data" => $config], JSON_UNESCAPED_UNICODE);
@@ -30,12 +30,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // 管理端写操作：统一 RBAC 鉴权
-    require_once __DIR__ . '/../config/Session.php';
-    Session::start();
+    if (session_status() === PHP_SESSION_NONE) session_start();
     require_once __DIR__ . '/admin_auth.php';
     checkAdminAuth("manage_splash");
     $input = json_decode(file_get_contents("php://input"), true);
-    $fields = ['enabled','title','subtitle','logo_url','delay_ms','bg_color','image_url'];
+    $fields = ['enabled','title','subtitle','logo_url','delay_ms','bg_color','title_color','subtitle_color','image_url'];
     $sets = []; $params = [];
     foreach ($fields as $f) {
         if (isset($input[$f])) {

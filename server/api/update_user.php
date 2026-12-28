@@ -14,8 +14,7 @@ header("Access-Control-Allow-Methods: POST");
 header("Access-Control-Max-Age: 3600");
 header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With");
 
-require_once __DIR__ . '/../config/Session.php';
-Session::start();
+if (session_status() === PHP_SESSION_NONE) session_start();
 $currentUserId = $_SESSION['user_id'] ?? null;
 
 // 如果没有session（App原生环境），尝试通过token认证
@@ -24,9 +23,10 @@ $inputData = json_decode($rawData);
 if (!$currentUserId) {
     if (!empty($inputData->auth_token)) {
         include_once __DIR__ . '/../config/Database.php';
-        require_once __DIR__ . '/../config/TokenAuth.php';
         $db_check = (new Database())->getConnection();
-        $tokenUser = TokenAuth::findUserByToken($db_check, $inputData->auth_token);
+        $tokenStmt = $db_check->prepare("SELECT id FROM users WHERE auth_token = ? UNION ALL SELECT user_id AS id FROM user_tokens WHERE token = ? LIMIT 1");
+        $tokenStmt->execute([$inputData->auth_token, $inputData->auth_token]);
+        $tokenUser = $tokenStmt->fetch(PDO::FETCH_ASSOC);
         if ($tokenUser) {
             $currentUserId = $tokenUser['id'];
             $_SESSION['user_id'] = $currentUserId;

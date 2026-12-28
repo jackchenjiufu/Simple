@@ -27,7 +27,7 @@ class CorsMiddleware extends Middleware {
         
         // 设置其他 CORS 头
         header("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS");
-        header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With, X-Admin-Token, X-Admin-Uid");
+        header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With");
         header("Access-Control-Allow-Credentials: true");
         header("Access-Control-Max-Age: 3600");
         

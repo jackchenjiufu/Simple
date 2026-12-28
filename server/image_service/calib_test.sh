@@ -1,7 +1,7 @@
 #!/bin/bash
 # SIFT 阈值校准测试
-cd /www/wwwroot/YOUR_SERVER_IP_7070/doo/server/uploads
-SM=/www/wwwroot/YOUR_SERVER_IP_7070/doo/server/image_service/sift_match.py
+cd /www/wwwroot/139.196.185.197_7070/doo/server/uploads
+SM=/www/wwwroot/139.196.185.197_7070/doo/server/image_service/sift_match.py
 
 run() {
   local a="$1" b="$2" label="$3"

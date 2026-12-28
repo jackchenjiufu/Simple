@@ -14,8 +14,8 @@ $origin = isset($_SERVER['HTTP_ORIGIN']) ? $_SERVER['HTTP_ORIGIN'] : '';
 $allowedOrigins = [
     'http://localhost',
     'http://127.0.0.1',
-    'http://YOUR_SERVER_IP',
-    'http://YOUR_SERVER_IP:7070',
+    'http://139.196.185.197',
+    'http://139.196.185.197:7070',
     'null'
 ];
 
@@ -28,7 +28,7 @@ if (in_array($origin, $allowedOrigins)) {
 }
 
 header("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS");
-header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With, X-Admin-Token, X-Admin-Uid");
+header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With");
 header("Access-Control-Max-Age: 3600");
 header("Content-Type: application/json; charset=UTF-8");
 

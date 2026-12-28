@@ -10,7 +10,7 @@
  *   zhihu_editor    知乎      60s.viki.moe/v2/zhihu
  *   rednote_editor  小红书    60s.viki.moe/v2/rednote
  *   jttoutiao_editor 今日头条 60s.viki.moe/v2/toutiao（错位取后半）
- *   intl_editor     国际新闻  YOUR_NEWS_SERVER_IP/intl_news.json
+ *   intl_editor     国际新闻  47.74.27.197/intl_news.json
  *   hn_editor       HackerNews hn.algolia.com front_page
  *   notice_editor   公告      人工内容，跳过
  *   life_editor     生活      人工内容，跳过
@@ -36,7 +36,7 @@ $cfg = [
     '知乎'     => ['zhihu_editor',    'https://60s.viki.moe/v2/zhihu',           'viki'],
     '小红书'   => ['rednote_editor',  'https://60s.viki.moe/v2/rednote',         'viki'],
     '今日头条' => ['jttoutiao_editor','https://60s.viki.moe/v2/toutiao',         'viki_half'],
-    '国际新闻' => ['intl_editor',     'YOUR_NEWS_SERVER_IP/intl_news.json',     'intl'],
+    '国际新闻' => ['intl_editor',     '47.74.27.197/intl_news.json',     'intl'],
     'HackerNews' => ['hn_editor',    'https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=20', 'hn'],
 ];
 

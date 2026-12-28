@@ -8,10 +8,7 @@
  *  - 协同过滤 ItemCF：用户点过的物品 -> 被同一批人点过的相似物品（物品共现，内容少/用户多场景主力）
  *  - 热门兜底：全局 content_click 排行
  *  - 最新兜底：无任何信号时
- *  - 内容冷启动：近 fresh_days 天新内容新鲜度加权（线性衰减）
  * 工程：已看过去重 / 类别配额(exploit/explore 平衡) / 冷启动降级 / 按用户缓存
- * 行为口径：画像只统计主动行为（content_click / page_stay / page_view），
- *           排除 rec_view 曝光（仅用于 CTR 统计，与 admin_behaviors 偏好口径一致）
  */
 header("Content-Type: application/json; charset=UTF-8");
 header("Access-Control-Allow-Origin: *");
@@ -117,6 +114,31 @@ try {
         }
     }
 
+    // 2026-12-28（恢复首页推荐流）：给推荐卡片补 source_name / published_at（复用单一映射表）
+    if (!empty($result) && !empty($result['items'])) {
+        require_once __DIR__ . '/source_name_helper.php';
+        $ids = array();
+        foreach ($result['items'] as $it) { if (!empty($it['id'])) $ids[] = (int)$it['id']; }
+        if (!empty($ids)) {
+            $ph = implode(',', array_fill(0, count($ids), '?'));
+            $stSrc = $db->prepare("SELECT id, source, created_at FROM content WHERE id IN ($ph)");
+            $stSrc->execute($ids);
+            $srcMap = array(); $dateMap = array();
+            foreach ($stSrc->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $srcMap[(int)$r['id']] = $r['source'];
+                $dateMap[(int)$r['id']] = $r['created_at'];
+            }
+            $map = contentSourceNameMap($db);
+            foreach ($result['items'] as &$it) {
+                $id = (int)($it['id'] ?? 0);
+                $raw = isset($srcMap[$id]) ? strtolower(trim((string)$srcMap[$id])) : '';
+                $it['source_name'] = isset($map[$raw]) ? $map[$raw] : $map['_default'];
+                $it['published_at'] = $dateMap[$id] ?? ($it['created_at'] ?? '');
+            }
+            unset($it);
+        }
+    }
+
     echo json_encode(array('code' => 200, 'message' => '成功', 'data' => $result), JSON_UNESCAPED_UNICODE);
 } catch (Exception $e) {
     http_response_code(500);
@@ -124,35 +146,7 @@ try {
 }
 
 /**
- * 标签解析：兼容 JSON 数组（GLM 打标写回的 ["a","b"]）与逗号分隔（a,b）
- * @return string[]
- */
-function parseTags($raw) {
-    $raw = trim((string)$raw);
-    if ($raw === '') return array();
-    $out = array();
-    if ($raw[0] === '[') {
-        $j = json_decode($raw, true);
-        if (is_array($j)) {
-            foreach ($j as $t) {
-                if (is_string($t) || is_numeric($t)) {
-                    $t = trim((string)$t);
-                    if ($t !== '' && !in_array($t, $out, true)) $out[] = $t;
-                }
-            }
-            return $out;
-        }
-    }
-    foreach (explode(',', $raw) as $t) {
-        $t = trim($t);
-        if ($t !== '' && !in_array($t, $out, true)) $out[] = $t;
-    }
-    return $out;
-}
-
-/**
  * 用户画像：近 365 天行为加权（click / stay 时长/60 上限 / view）x 时间衰减
- * 只统计主动行为（content_click / page_stay / page_view），排除 rec_view 曝光。
  * @param array $algo 算法参数（行为权重/衰减天数）
  * @return array {cats: 分类权重, tags: 标签集合, clicked_ids: 已点击 content_id}
  */
@@ -164,7 +158,6 @@ function buildUserProfile($db, $userId, $algo = []) {
     // content_id 兼容两套图片表：content（新）与 images（旧），任一匹配取分类/标签
     // timestamp 为 BIGINT 毫秒（历史数据），窗口与衰减均按毫秒计算
     $windowMs = (time() - 365 * 86400) * 1000;
-    // 排除 rec_view：推荐曝光量随首页刷新大量产生，若计入画像会挤占近 300 条窗口并虚增分类权重
     $q = "SELECT b.type, b.content_id, b.duration, b.timestamp,
                  COALESCE(c.category, i.category) AS category,
                  COALESCE(c.tags, i.tags) AS tags
@@ -172,7 +165,6 @@ function buildUserProfile($db, $userId, $algo = []) {
           LEFT JOIN content c ON c.id = b.content_id
           LEFT JOIN images i ON i.id = b.content_id
           WHERE b.user_id = ? AND b.timestamp > ? AND b.content_id > 0
-            AND b.type IN ('content_click', 'page_stay', 'page_view')
           ORDER BY b.timestamp DESC LIMIT 300";
     $st = $db->prepare($q);
     $st->execute(array($userId, $windowMs));
@@ -184,16 +176,16 @@ function buildUserProfile($db, $userId, $algo = []) {
         $w = $wView;
         if ($row['type'] === 'content_click') { $w = $wClick; }
         elseif ($row['type'] === 'page_stay') { $w = min($wStayMax, max(1, (int)$row['duration'] / 60)); }
-        // 已点击集合：只记 content_click（供已看过降权 / ItemCF 种子 / 视觉同组泛化；浏览与曝光不算）
-        if ($row['type'] === 'content_click' && $row['content_id'] > 0) $clicked[(int)$row['content_id']] = true;
-        // 时间衰减 exp(-天数/decay_days)（timestamp 为毫秒）
+        if ($row['content_id'] > 0) $clicked[(int)$row['content_id']] = true;
+        // 时间衰减（decay_days 半衰；timestamp 为毫秒）
         $days = ($now - (int)$row['timestamp'] / 1000) / 86400;
         if ($days > 0) $w *= exp(-$days / $decayDays);
         if (!empty($row['category'])) {
             $cats[$row['category']] = ($cats[$row['category']] ?? 0) + $w;
         }
-        foreach (parseTags($row['tags']) as $t) {
-            $tagSet[$t] = true;
+        foreach (explode(',', (string)$row['tags']) as $t) {
+            $t = trim($t);
+            if ($t !== '') $tagSet[$t] = true;
         }
     }
     return array(
@@ -214,10 +206,7 @@ function recommendCandidates($db, $userId, $profile, $need, $imageWhere) {
     if (!empty($profile['cats'])) {
         $cats = array_keys($profile['cats']);
         $placeholders = implode(',', array_fill(0, count($cats), '?'));
-        $q = "SELECT c.id, c.title, c.image_url, c.video_url, c.category, c.tags, c.created_at,
-                     UNIX_TIMESTAMP(c.created_at) AS created_ts,
-                     (SELECT COUNT(*) FROM user_behaviors cb WHERE cb.content_id = c.id AND cb.type = 'content_click') AS click_cnt,
-                     u.nickname AS author_name
+        $q = "SELECT c.id, c.title, c.image_url, c.video_url, c.category, c.tags, c.created_at, u.nickname AS author_name
               FROM content c LEFT JOIN users u ON u.id = c.user_id
               WHERE $imageWhere AND c.category IN ($placeholders)
               ORDER BY c.id DESC LIMIT $need";
@@ -234,10 +223,7 @@ function recommendCandidates($db, $userId, $profile, $need, $imageWhere) {
     $simUsers = similarUsers($db, $userId, 3);
     if (!empty($simUsers)) {
         $placeholders = implode(',', array_fill(0, count($simUsers), '?'));
-        $q = "SELECT c.id, c.title, c.image_url, c.video_url, c.category, c.tags, c.created_at,
-                     UNIX_TIMESTAMP(c.created_at) AS created_ts,
-                     (SELECT COUNT(*) FROM user_behaviors cb WHERE cb.content_id = c.id AND cb.type = 'content_click') AS click_cnt,
-                     u.nickname AS author_name,
+        $q = "SELECT c.id, c.title, c.image_url, c.video_url, c.category, c.tags, c.created_at, u.nickname AS author_name,
                      COUNT(*) AS sim_cnt
               FROM user_behaviors b
               JOIN content c ON c.id = b.content_id
@@ -259,10 +245,7 @@ function recommendCandidates($db, $userId, $profile, $need, $imageWhere) {
     $itemcfMap = itemSimilarItems($db, $profile['clicked_ids'], 30);
     if (!empty($itemcfMap)) {
         $placeholders = implode(',', array_fill(0, count($itemcfMap), '?'));
-        $q = "SELECT c.id, c.title, c.image_url, c.video_url, c.category, c.tags, c.created_at,
-                     UNIX_TIMESTAMP(c.created_at) AS created_ts,
-                     (SELECT COUNT(*) FROM user_behaviors cb WHERE cb.content_id = c.id AND cb.type = 'content_click') AS click_cnt,
-                     u.nickname AS author_name
+        $q = "SELECT c.id, c.title, c.image_url, c.video_url, c.category, c.tags, c.created_at, u.nickname AS author_name
               FROM content c LEFT JOIN users u ON u.id = c.user_id
               WHERE $imageWhere AND c.id IN ($placeholders)";
         $st = $db->prepare($q);
@@ -280,10 +263,7 @@ function recommendCandidates($db, $userId, $profile, $need, $imageWhere) {
     if (!empty($profile['cats']) && count($profile['cats']) < 15) {
         $prefCats = array_keys($profile['cats']);
         $ph = implode(',', array_fill(0, count($prefCats), '?'));
-        $q = "SELECT c.id, c.title, c.image_url, c.video_url, c.category, c.tags, c.created_at,
-                     UNIX_TIMESTAMP(c.created_at) AS created_ts,
-                     (SELECT COUNT(*) FROM user_behaviors cb WHERE cb.content_id = c.id AND cb.type = 'content_click') AS click_cnt,
-                     u.nickname AS author_name
+        $q = "SELECT c.id, c.title, c.image_url, c.video_url, c.category, c.tags, c.created_at, u.nickname AS author_name
               FROM content c LEFT JOIN users u ON u.id = c.user_id
               WHERE $imageWhere AND (c.category NOT IN ($ph) OR c.category IS NULL OR c.category = '')
               ORDER BY c.id DESC LIMIT $need";
@@ -304,10 +284,7 @@ function recommendCandidates($db, $userId, $profile, $need, $imageWhere) {
     // C. 不足补热门
     if (count($candidates) < $need) {
         $exclude = empty($seenIds) ? '0' : implode(',', array_map('intval', array_keys($seenIds)));
-        $q = "SELECT c.id, c.title, c.image_url, c.video_url, c.category, c.tags, c.created_at,
-                     UNIX_TIMESTAMP(c.created_at) AS created_ts,
-                     (SELECT COUNT(*) FROM user_behaviors cb WHERE cb.content_id = c.id AND cb.type = 'content_click') AS click_cnt,
-                     u.nickname AS author_name
+        $q = "SELECT c.id, c.title, c.image_url, c.video_url, c.category, c.tags, c.created_at, u.nickname AS author_name
               FROM content c LEFT JOIN users u ON u.id = c.user_id
               WHERE $imageWhere AND c.id NOT IN ($exclude)
               ORDER BY c.id DESC LIMIT " . ($need - count($candidates));
@@ -373,10 +350,6 @@ function rankCandidates($candidates, $profile, $userId, $groupMap = array(), $al
     $exploreCold = (float)($algo['explore_cold'] ?? 0.5);
     $exploreGrow = (float)($algo['explore_grow'] ?? 0.35);
     $exploreMature = (float)($algo['explore_mature'] ?? 0.2);
-    // 内容冷启动：近 fresh_days 天新内容新鲜度加权
-    $freshDays = (float)($algo['fresh_days'] ?? 7);
-    $freshBoost = (float)($algo['fresh_boost'] ?? 0.15);
-    $nowTs = time();
     // 计算各候选分数
     $scored = array();
     $catMax = empty($profile['cats']) ? 1 : max($profile['cats']);
@@ -395,7 +368,7 @@ function rankCandidates($candidates, $profile, $userId, $groupMap = array(), $al
         // CB：分类权重 + 标签 Jaccard
         $catW = isset($profile['cats'][$c['category']]) ? $profile['cats'][$c['category']] : 0;
         $scoreCat = $catMax > 0 ? $catW / $catMax : 0;
-        $contentTags = parseTags($c['tags'] ?? '');
+        $contentTags = array_filter(array_map('trim', explode(',', (string)$c['tags'])));
         $inter = count(array_intersect($contentTags, $profileTags));
         $union = count(array_unique(array_merge($contentTags, $profileTags)));
         $scoreJ = $union > 0 ? $inter / $union : 0;
@@ -417,14 +390,6 @@ function rankCandidates($candidates, $profile, $userId, $groupMap = array(), $al
         $hot = isset($c['click_cnt']) ? min(1, (int)$c['click_cnt'] / 10) : 0;
 
         $score = $wCb * $cb + $wCf * $cf + $wItemcf * $itemcf + $wHot * $hot;
-        // 内容冷启动：近 fresh_days 天新内容按年龄线性衰减加权（0 天 +fresh_boost，满 fresh_days 天回到 0）
-        if ($freshDays > 0 && $freshBoost > 0 && !empty($c['created_ts'])) {
-            $ageDays = ($nowTs - (int)$c['created_ts']) / 86400;
-            if ($ageDays < 0) $ageDays = 0;
-            if ($ageDays < $freshDays) {
-                $score *= 1 + $freshBoost * (1 - $ageDays / $freshDays);
-            }
-        }
         if ($viewed) $score *= 0.2;
         $scored[] = array('score' => $score, 'item' => $c, 'gid' => $gid);
     }
@@ -492,9 +457,7 @@ function rankCandidates($candidates, $profile, $userId, $groupMap = array(), $al
             $usedCat[$cat] = ($usedCat[$cat] ?? 0) + 1;
         }
         if ($s['gid'] > 0) $usedGroup[$s['gid']] = ($usedGroup[$s['gid']] ?? 0) + 1;
-        $it = $s['item'];
-        unset($it['created_ts']);
-        $ranked[] = $it;
+        $ranked[] = $s['item'];
     }
     // 打散后补足（允许同类别，同组仍只留 1 条）
     if (count($ranked) < count($scored) && count($ranked) < $totalNeed) {
@@ -505,9 +468,7 @@ function rankCandidates($candidates, $profile, $userId, $groupMap = array(), $al
             foreach ($ranked as $r) { if ($r['id'] == $s['item']['id']) { $dup = true; break; } }
             if (!$dup) {
                 if ($s['gid'] > 0) $usedGroup[$s['gid']] = ($usedGroup[$s['gid']] ?? 0) + 1;
-                $it = $s['item'];
-                unset($it['created_ts']);
-                $ranked[] = $it;
+                $ranked[] = $s['item'];
             }
         }
     }
@@ -518,7 +479,6 @@ function rankCandidates($candidates, $profile, $userId, $groupMap = array(), $al
  * 推荐算法参数（后台「内容推荐」页可手调，存 api_settings 表）
  * 键: w_cb/w_cf/w_itemcf/w_hot(融合权重) total_need(每屏条数) decay_days(行为衰减天数)
  *     w_click/w_stay_max/w_view(行为权重) explore_cold/explore_grow/explore_mature(探索比例)
- *     fresh_days/fresh_boost(内容冷启动新鲜度：近 N 天新内容线性衰减加权)
  * @return array<string,mixed>
  */
 function algoSettings($db): array {
@@ -527,27 +487,19 @@ function algoSettings($db): array {
         'total_need' => 50, 'decay_days' => 30,
         'w_click' => 10, 'w_stay_max' => 5, 'w_view' => 1,
         'explore_cold' => 0.5, 'explore_grow' => 0.35, 'explore_mature' => 0.2,
-        'fresh_days' => 7, 'fresh_boost' => 0.15,
     );
     try {
-        $st = $db->query("SELECT skey, svalue FROM api_settings WHERE skey LIKE 'algo_%' OR skey LIKE 'recommend_%'");
-        $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+        $st = $db->query("SELECT skey, svalue FROM api_settings WHERE skey LIKE 'algo_%' OR skey IN ('recommend_w_cb','recommend_w_cf','recommend_w_itemcf','recommend_w_hot')");
         $out = $defaults;
-        // 两趟读取：先旧键 recommend_w_cb 等（兼容历史配置），再 algo_* 新键（后台保存写入，优先生效）
-        foreach (array(0, 1) as $pass) {
-            foreach ($rows as $r) {
-                $k = (string)$r['skey'];
-                $isNew = (strpos($k, 'algo_') === 0);
-                $isOld = (!$isNew && strpos($k, 'recommend_') === 0);
-                if ($pass === 0 && !$isOld) continue;
-                if ($pass === 1 && !$isNew) continue;
-                $k = $isNew ? substr($k, 5) : substr($k, 10); // algo_w_cb / recommend_w_cb → w_cb
-                if (!array_key_exists($k, $defaults)) continue;
-                $v = trim((string)$r['svalue']);
-                if ($v === '') continue;
-                if (is_float($defaults[$k]) || is_int($defaults[$k])) $out[$k] = (float)$v;
-                else $out[$k] = $v;
-            }
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $k = $r['skey'];
+            if (strpos($k, 'recommend_') === 0) $k = substr($k, 10); // recommend_w_cb → w_cb
+            if (strpos($k, 'algo_') === 0) $k = substr($k, 5);        // algo_w_cb → w_cb
+            if (!array_key_exists($k, $defaults)) continue;
+            $v = trim($r['svalue']);
+            if ($v === '') continue;
+            if (is_float($defaults[$k]) || is_int($defaults[$k])) $out[$k] = (float)$v;
+            else $out[$k] = $v;
         }
         return $out;
     } catch (Exception $e) {

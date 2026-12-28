@@ -1,6 +1,5 @@
 <?php
-require_once __DIR__ . '/../config/Session.php';
-Session::start();
+if (session_status() === PHP_SESSION_NONE) session_start();
 if (!isset($_SESSION["is_admin"]) || !$_SESSION["is_admin"]) {
     http_response_code(401);
     echo json_encode(["code" => 401, "message" => "仅管理员可执行"]);

@@ -1,54 +1,48 @@
 <?php
 /**
- * v2/site_info.php — 站点信息（v2 真实实现）
- *
- * 与 v1 的差异：
- *  - 不在请求路径执行 CREATE TABLE DDL；表缺失/异常时自动降级默认值
- *  - 单次查询 IN (...) + 缓存 300s（key site_info:v2；后台 admin_system_config 保存后清理 site_info:*）
- *  - service_url 按 HTTPS / X-Forwarded-Proto 动态选择协议，并过滤 Host 非法字符
- *  - 返回字段与 v1 兼容（site_name/site_desc/logo_url/api_version/service_url）
+ * site_info.php - 站点信息（公开，App 端系统设置页展示）
+ * 返回后台「系统设置」配置的站点信息 + API 版本 + 服务地址
  */
-require_once __DIR__ . '/../../config/ApiV2.php';
-require_once __DIR__ . '/../../config/Cache.php';
+header("Content-Type: application/json; charset=UTF-8");
+header("Access-Control-Allow-Origin: *");
+header("Access-Control-Allow-Methods: GET, OPTIONS");
+header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With");
 
-ApiV2::boot();
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204); exit; }
 
-if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
-    if (!headers_sent()) header('Allow: GET, OPTIONS');
-    ApiV2::fail(405, '不支持的请求方法');
-    exit;
+require_once __DIR__ . '/../config/Config.php';
+require_once __DIR__ . '/../config/Database.php';
+
+function readSetting($db, $key, $default = '') {
+    try {
+        $st = $db->prepare("SELECT svalue FROM api_settings WHERE skey = ?");
+        $st->execute(array($key));
+        $r = $st->fetch(PDO::FETCH_ASSOC);
+        return $r ? $r['svalue'] : $default;
+    } catch (Exception $e) { return $default; }
 }
 
-$settings = Cache::remember('site_info:v2', 300, function () {
-    $out = array('site_name' => 'DOO', 'site_desc' => '', 'logo_url' => '');
-    try {
-        $db = ApiV2::db();
-        $stmt = $db->prepare("SELECT skey, svalue FROM api_settings WHERE skey IN ('site_name', 'site_desc', 'logo_url')");
-        $stmt->execute();
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $key = (string)$row['skey'];
-            if (array_key_exists($key, $out) && $row['svalue'] !== null) {
-                $out[$key] = (string)$row['svalue'];
-            }
-        }
-        if ($out['site_name'] === '') $out['site_name'] = 'DOO';
-    } catch (Throwable $e) {
-        ApiV2::logError('site_info', $e);
-    }
-    return $out;
-});
-if (!is_array($settings)) $settings = array('site_name' => 'DOO', 'site_desc' => '', 'logo_url' => '');
+try {
+    $db = (new Database())->getConnection();
+    $db->exec("CREATE TABLE IF NOT EXISTS api_settings (skey VARCHAR(50) PRIMARY KEY, svalue VARCHAR(255)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
-$host = isset($_SERVER['HTTP_HOST']) ? (string)$_SERVER['HTTP_HOST'] : '';
-$host = preg_replace('/[^A-Za-z0-9.\-:\[\]]/', '', $host);
-$isHttps = (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off')
-    || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower((string)$_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https');
-$serviceUrl = $host !== '' ? (($isHttps ? 'https' : 'http') . '://' . $host . '/doo') : '';
+    // 服务地址（动态）
+    $host = $_SERVER['HTTP_HOST'] ?? '';
+    $baseUrl = $host !== '' ? 'http://' . $host . '/doo' : '';
 
-ApiV2::respond(array(
-    'site_name' => isset($settings['site_name']) ? (string)$settings['site_name'] : 'DOO',
-    'site_desc' => isset($settings['site_desc']) ? (string)$settings['site_desc'] : '',
-    'logo_url' => isset($settings['logo_url']) ? (string)$settings['logo_url'] : '',
-    'api_version' => (string)Config::get('api.version', '1.0.0'),
-    'service_url' => $serviceUrl,
-), '成功', 200);
+    echo json_encode(array(
+        'code' => 200, 'message' => '成功',
+        'data' => array(
+            'site_name' => readSetting($db, 'site_name', 'DOO'),
+            'site_desc' => readSetting($db, 'site_desc', ''),
+            'logo_url' => readSetting($db, 'logo_url', ''),
+            'api_version' => (string)Config::get('api.version', '1.0.0'),
+            'service_url' => $baseUrl
+        )
+    ), JSON_UNESCAPED_UNICODE);
+} catch (Exception $e) {
+    echo json_encode(array('code' => 200, 'message' => '成功', 'data' => array(
+        'site_name' => 'DOO', 'site_desc' => '', 'logo_url' => '',
+        'api_version' => '1.0.0', 'service_url' => ''
+    )), JSON_UNESCAPED_UNICODE);
+}

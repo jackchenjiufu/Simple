@@ -6,9 +6,6 @@
  */
 function purgeUserData($pdo, $userId) {
     $userId = (int)$userId;
-    // 删除用户前先失效其 token 缓存（否则已删用户的 token 在缓存 TTL 内仍会被认作登录）
-    require_once __DIR__ . '/../config/TokenAuth.php';
-    TokenAuth::forgetUserToken($pdo, $userId);
     $has = function ($t) use ($pdo) { return (bool)$pdo->query("SHOW TABLES LIKE '" . $t . "'")->fetchColumn(); };
 
     // 一对一 user_id 表

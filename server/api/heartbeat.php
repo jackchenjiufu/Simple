@@ -13,7 +13,6 @@
 
 require_once __DIR__ . '/cors_headers.php';
 require_once __DIR__ . '/../config/Database.php';
-require_once __DIR__ . '/../config/TokenAuth.php';
 
 header("Content-Type: application/json; charset=UTF-8");
 header("Access-Control-Allow-Methods: POST, OPTIONS");
@@ -29,12 +28,16 @@ function heartbeatAuth($db) {
     $headers = function_exists('getallheaders') ? getallheaders() : array();
     $auth = isset($headers['Authorization']) ? $headers['Authorization'] : '';
     if (preg_match('/Bearer\s+(\S+)/i', $auth, $m)) {
-        $tokenUser = TokenAuth::findUserByToken($db, $m[1]);
-        if ($tokenUser) return (int)$tokenUser['id'];
+        $stmt = $db->prepare("SELECT id FROM users WHERE auth_token = ? UNION ALL SELECT user_id AS id FROM user_tokens WHERE token = ? LIMIT 1");
+        $stmt->execute(array($m[1], $m[1]));
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($row) {
+            try { $db->prepare("UPDATE user_tokens SET last_seen_at = NOW() WHERE token = ?")->execute(array($m[1])); } catch (Exception $e) {}
+            return (int)$row['id'];
+        }
     }
     if (session_status() === PHP_SESSION_NONE) {
-        require_once __DIR__ . '/../config/Session.php';
-        Session::start();
+        session_start();
     }
     if (!empty($_SESSION['user_id'])) {
         return (int)$_SESSION['user_id'];

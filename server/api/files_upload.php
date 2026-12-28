@@ -16,8 +16,7 @@ header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers
 // 开启错误报告
 
 // 启动session
-require_once __DIR__ . '/../config/Session.php';
-Session::start();
+if (session_status() === PHP_SESSION_NONE) session_start();
 
 // 引入数据库配置
 require_once __DIR__ . '/../config/Config.php';

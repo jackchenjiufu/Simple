@@ -1,0 +1,873 @@
+[
+  {
+    "path": "/doo/server/api/v4/login",
+    "methods": [
+      "POST"
+    ],
+    "desc": "用户登录（Go V4 复刻 login.php）：bcrypt 验证 PHP $2y$ 哈希；封禁/禁言/注销冷静期校验；成功生成 64 位 hex auth_token 写回 users 表；admin/super_admin 额外返回 admin_token（env 配置了才发）",
+    "paramsText": "[{\"name\": \"username\", \"required\": 1, \"desc\": \"用户名\"}, {\"name\": \"password\", \"required\": 1, \"desc\": \"密码\"}]",
+    "example": "{\"code\":200,\"message\":\"登录成功\",\"data\":{\"user\":{\"id\":3,\"username\":\"admin\",\"role\":\"admin\",\"status\":0},\"token\":\"64字符hex\"}}",
+    "group": "认证"
+  },
+  {
+    "path": "/doo/server/api/v4/register",
+    "methods": [
+      "POST"
+    ],
+    "desc": "用户注册（复刻 register.php）：用户名唯一校验、bcrypt 哈希、默认昵称=用户名",
+    "paramsText": "[{\"name\": \"username\", \"required\": 1, \"desc\": \"用户名\"}, {\"name\": \"password\", \"required\": 1, \"desc\": \"密码\"}, {\"name\": \"nickname\", \"required\": 0, \"desc\": \"昵称（默认=用户名）\"}]",
+    "example": "{\"code\":200,\"message\":\"注册成功\",\"data\":{\"id\":101,\"username\":\"newuser\"}}",
+    "group": "认证"
+  },
+  {
+    "path": "/doo/server/api/v4/site_info",
+    "methods": [
+      "GET"
+    ],
+    "desc": "站点信息（复刻 site_info.php）：站点名/描述/logo/API 版本/service_url",
+    "paramsText": "[]",
+    "example": "",
+    "group": "内容"
+  },
+  {
+    "path": "/doo/server/api/v4/carousels",
+    "methods": [
+      "GET"
+    ],
+    "desc": "轮播图列表（复刻 get_carousels.php）：is_active=1 按 sort_order 升序，image URL 规范化",
+    "paramsText": "[{\"name\": \"limit\", \"required\": 0, \"desc\": \"默认5\"}]",
+    "example": "{\"code\":200,\"message\":\"获取成功\",\"data\":[{\"id\":13,\"title\":\"推荐\",\"image\":\"http://.../uploads/xxx.png\"}]}",
+    "group": "内容"
+  },
+  {
+    "path": "/doo/server/api/v4/articles",
+    "methods": [
+      "GET"
+    ],
+    "desc": "文章列表（复刻 get_articles.php）：分页/分类筛选/关键词搜索，作者等级 level_helper 计算",
+    "paramsText": "[{\"name\": \"page\", \"required\": 0, \"desc\": \"页码\"}, {\"name\": \"limit\", \"required\": 0, \"desc\": \"每页数量\"}, {\"name\": \"category\", \"required\": 0, \"desc\": \"分类\"}, {\"name\": \"keyword\", \"required\": 0, \"desc\": \"搜索关键词\"}]",
+    "example": "{\"code\":200,\"message\":\"获取文章列表成功\",\"data\":{\"articles\":[...],\"total\":100}}",
+    "group": "内容"
+  },
+  {
+    "path": "/doo/server/api/v4/content",
+    "methods": [
+      "GET"
+    ],
+    "desc": "内容列表/单个（复刻 content.php GET）：分页/分类/审核状态筛选，图片/视频卡片",
+    "paramsText": "[{\"name\": \"page\", \"required\": 0, \"desc\": \"页码\"}, {\"name\": \"limit\", \"required\": 0, \"desc\": \"每页数量\"}, {\"name\": \"category\", \"required\": 0, \"desc\": \"分类\"}, {\"name\": \"id\", \"required\": 0, \"desc\": \"指定 ID 查单个\"}]",
+    "example": "{\"code\":200,\"message\":\"获取内容列表成功\",\"data\":{\"contents\":[...]}}",
+    "group": "内容"
+  },
+  {
+    "path": "/doo/server/api/v4/content",
+    "methods": [
+      "POST"
+    ],
+    "desc": "创建内容（复刻 content.php POST）：body user_id 直传（PHP 原行为），type=image/video，创建后 status=published",
+    "paramsText": "[{\"name\": \"user_id\", \"required\": 1, \"desc\": \"用户ID\"}, {\"name\": \"title\", \"required\": 1, \"desc\": \"标题\"}, {\"name\": \"content\", \"required\": 0, \"desc\": \"正文\"}, {\"name\": \"image_url\", \"required\": 0, \"desc\": \"图片URL\"}, {\"name\": \"type\", \"required\": 0, \"desc\": \"image/video\"}]",
+    "example": "{\"code\":201,\"message\":\"创建内容成功\",\"data\":{\"id\":650}}",
+    "group": "内容"
+  },
+  {
+    "path": "/doo/server/api/v4/content?id=",
+    "methods": [
+      "PUT"
+    ],
+    "desc": "更新内容（复刻 content.php PUT）：id 在 query，body 传需更新字段",
+    "paramsText": "[{\"name\": \"id\", \"required\": 1, \"desc\": \"内容ID（query）\"}, {\"name\": \"title\", \"required\": 0, \"desc\": \"标题\"}, {\"name\": \"content\", \"required\": 0, \"desc\": \"正文\"}, {\"name\": \"status\", \"required\": 0, \"desc\": \"状态\"}]",
+    "example": "{\"code\":200,\"message\":\"更新内容成功\"}",
+    "group": "内容"
+  },
+  {
+    "path": "/doo/server/api/v4/content?id=",
+    "methods": [
+      "DELETE"
+    ],
+    "desc": "删除内容（复刻 content.php DELETE）：404 检查不存在返回 404",
+    "paramsText": "[{\"name\": \"id\", \"required\": 1, \"desc\": \"内容ID（query）\"}]",
+    "example": "{\"code\":200,\"message\":\"删除内容成功\"}",
+    "group": "内容"
+  },
+  {
+    "path": "/doo/server/api/v4/comments",
+    "methods": [
+      "GET"
+    ],
+    "desc": "评论列表（复刻 comments.php GET）：置顶在前+time 格式化，支持 article_id/content_id",
+    "paramsText": "[{\"name\": \"article_id\", \"required\": 0, \"desc\": \"文章ID\"}, {\"name\": \"content_id\", \"required\": 0, \"desc\": \"内容ID（二选一）\"}, {\"name\": \"page\", \"required\": 0, \"desc\": \"页码\"}, {\"name\": \"limit\", \"required\": 0, \"desc\": \"每页数量\"}]",
+    "example": "{\"code\":200,\"message\":\"获取成功\",\"data\":[],\"total\":0,\"page\":1,\"limit\":20}",
+    "group": "评论"
+  },
+  {
+    "path": "/doo/server/api/v4/comments",
+    "methods": [
+      "POST"
+    ],
+    "desc": "发表/回复/置顶评论（复刻 comments.php POST）：禁言校验+500字限制+htmlspecialchars 转义+评论计数更新",
+    "paramsText": "[{\"name\": \"type\", \"required\": 1, \"desc\": \"article/content\"}, {\"name\": \"target_id\", \"required\": 1, \"desc\": \"文章或内容ID\"}, {\"name\": \"content\", \"required\": 1, \"desc\": \"评论内容（≤500字）\"}, {\"name\": \"parent_id\", \"required\": 0, \"desc\": \"回复的父评论ID\"}, {\"name\": \"action\", \"required\": 0, \"desc\": \"pin=置顶\"}]",
+    "example": "{\"code\":200,\"message\":\"评论成功\",\"data\":{\"id\":123}}",
+    "group": "评论"
+  },
+  {
+    "path": "/doo/server/api/v4/comments",
+    "methods": [
+      "DELETE"
+    ],
+    "desc": "删除评论（复刻 comments.php DELETE）：连带删子评论+重算文章/内容评论数",
+    "paramsText": "[{\"name\": \"id\", \"required\": 1, \"desc\": \"评论ID\"}]",
+    "example": "{\"code\":200,\"message\":\"删除成功\"}",
+    "group": "评论"
+  },
+  {
+    "path": "/doo/server/api/v4/feedback",
+    "methods": [
+      "GET"
+    ],
+    "desc": "反馈列表（复刻 feedback.php GET）：含多轮回复+状态文案",
+    "paramsText": "[{\"name\": \"user_id\", \"required\": 1, \"desc\": \"用户ID\"}]",
+    "example": "{\"code\":200,\"message\":\"获取成功\",\"data\":[],\"total\":0,\"page\":1,\"limit\":20}",
+    "group": "反馈"
+  },
+  {
+    "path": "/doo/server/api/v4/feedback",
+    "methods": [
+      "POST"
+    ],
+    "desc": "提交反馈（复刻 feedback.php POST）：new/reply/close/delete 全 action",
+    "paramsText": "[{\"name\": \"action\", \"required\": 1, \"desc\": \"new/reply/close/delete\"}, {\"name\": \"content\", \"required\": 1, \"desc\": \"反馈内容\"}, {\"name\": \"id\", \"required\": 0, \"desc\": \"反馈ID（reply/close/delete 用）\"}]",
+    "example": "{\"code\":200,\"message\":\"提交成功\"}",
+    "group": "反馈"
+  },
+  {
+    "path": "/doo/server/api/v4/users",
+    "methods": [
+      "GET"
+    ],
+    "desc": "用户列表（复刻 get_users.php）：super_admin/admin 专属，基于 auth_token 校验角色",
+    "paramsText": "[]",
+    "example": "{\"code\":200,\"message\":\"获取成功\",\"data\":[...]}",
+    "group": "用户"
+  },
+  {
+    "path": "/doo/server/api/v4/change_password",
+    "methods": [
+      "POST"
+    ],
+    "desc": "修改密码（复刻 change_password.php）：bcrypt 原密码校验",
+    "paramsText": "[{\"name\": \"old_password\", \"required\": 1, \"desc\": \"原密码\"}, {\"name\": \"new_password\", \"required\": 1, \"desc\": \"新密码\"}]",
+    "example": "{\"code\":200,\"message\":\"修改成功\"}",
+    "group": "用户"
+  },
+  {
+    "path": "/doo/server/api/v4/user_growth",
+    "methods": [
+      "GET"
+    ],
+    "desc": "成长值明细（复刻 level_helper）：发帖×20+有效评论×2+在线÷600，等级阈值+进度条",
+    "paramsText": "[{\"name\": \"user_id\", \"required\": 1, \"desc\": \"用户ID\"}]",
+    "example": "{\"code\":200,\"message\":\"获取成功\",\"data\":{\"user_id\":3,\"growth\":120,\"level\":3,\"breakdown\":{}}}",
+    "group": "用户"
+  },
+  {
+    "path": "/doo/server/api/v4/delete_account",
+    "methods": [
+      "POST"
+    ],
+    "desc": "注销账号（复刻 delete_account.php）：申请冷静期 3 天 + cancel 取消",
+    "paramsText": "[{\"name\": \"action\", \"required\": 0, \"desc\": \"cancel=取消注销\"}]",
+    "example": "{\"code\":200,\"message\":\"注销申请成功\"}",
+    "group": "用户"
+  },
+  {
+    "path": "/doo/server/api/v4/update_user",
+    "methods": [
+      "POST"
+    ],
+    "desc": "资料更新（复刻 update_user.php）：昵称/头像/背景/性别/生日/地区/简介/邮箱",
+    "paramsText": "[{\"name\": \"nickname\", \"required\": 0, \"desc\": \"昵称\"}, {\"name\": \"avatar\", \"required\": 0, \"desc\": \"头像URL\"}, {\"name\": \"background_image\", \"required\": 0, \"desc\": \"背景图\"}, {\"name\": \"email\", \"required\": 0, \"desc\": \"邮箱\"}]",
+    "example": "{\"code\":200,\"message\":\"更新成功\"}",
+    "group": "用户"
+  },
+  {
+    "path": "/doo/server/api/v4/get_user_articles",
+    "methods": [
+      "GET"
+    ],
+    "desc": "用户文章列表（复刻 get_user_articles.php）：tags 转数组+摘要",
+    "paramsText": "[{\"name\": \"user_id\", \"required\": 1, \"desc\": \"用户ID\"}]",
+    "example": "{\"code\":200,\"message\":\"获取成功\",\"data\":[]}",
+    "group": "用户"
+  },
+  {
+    "path": "/doo/server/api/v4/heartbeat",
+    "methods": [
+      "POST"
+    ],
+    "desc": "在线心跳（复刻 heartbeat.php）：在线时长累加，防刷上限 900s",
+    "paramsText": "[{\"name\": \"duration\", \"required\": 1, \"desc\": \"本次在线秒数\"}]",
+    "example": "{\"code\":200,\"message\":\"心跳成功\",\"data\":{\"added\":300,\"online_seconds\":300}}",
+    "group": "社交"
+  },
+  {
+    "path": "/doo/server/api/v4/report",
+    "methods": [
+      "POST"
+    ],
+    "desc": "举报（复刻 report.php）：24h 同对象防刷",
+    "paramsText": "[{\"name\": \"type\", \"required\": 1, \"desc\": \"举报类型\"}, {\"name\": \"target_id\", \"required\": 1, \"desc\": \"目标ID\"}, {\"name\": \"reason\", \"required\": 1, \"desc\": \"举报原因\"}]",
+    "example": "{\"code\":200,\"message\":\"举报成功\"}",
+    "group": "社交"
+  },
+  {
+    "path": "/doo/server/api/v4/user_behavior",
+    "methods": [
+      "POST"
+    ],
+    "desc": "行为上报（复刻 user_behavior.php）：content_click/page_view/page_stay/rec_view，GET token 64hex 识别用户，幂等静默",
+    "paramsText": "[{\"name\": \"type\", \"required\": 1, \"desc\": \"content_click/page_view/page_stay/rec_view\"}, {\"name\": \"target_id\", \"required\": 0, \"desc\": \"目标ID\"}, {\"name\": \"duration\", \"required\": 0, \"desc\": \"停留秒数\"}]",
+    "example": "{\"code\":200,\"message\":\"成功\"}",
+    "group": "社交"
+  },
+  {
+    "path": "/doo/server/api/v4/messages",
+    "methods": [
+      "POST"
+    ],
+    "desc": "私信七合一（复刻 messages.php）：conversations/messages/send/read/block/unblock/report，敏感词过滤+双向拉黑+未读计数",
+    "paramsText": "[{\"name\": \"action\", \"required\": 1, \"desc\": \"conversations/messages/send/read/block/unblock/report\"}, {\"name\": \"to_user_id\", \"required\": 0, \"desc\": \"对方ID\"}, {\"name\": \"content\", \"required\": 0, \"desc\": \"内容（send 用）\"}]",
+    "example": "{\"code\":200,\"message\":\"获取成功\",\"data\":[]}",
+    "group": "社交"
+  },
+  {
+    "path": "/doo/server/api/v4/announcements",
+    "methods": [
+      "POST"
+    ],
+    "desc": "公告列表（复刻 get_announcements.php）",
+    "paramsText": "[{\"name\": \"action\", \"required\": 1, \"desc\": \"get_announcements\"}]",
+    "example": "{\"code\":200,\"message\":\"获取成功\",\"data\":[...]}",
+    "group": "运营"
+  },
+  {
+    "path": "/doo/server/api/v4/api_version",
+    "methods": [
+      "GET"
+    ],
+    "desc": "API 版本查询（复刻 api_version.php）：DB 异常降级 v1",
+    "paramsText": "[]",
+    "example": "{\"code\":200,\"message\":\"成功\",\"data\":{\"version\":\"v3\"}}",
+    "group": "运营"
+  },
+  {
+    "path": "/doo/server/api/v4/public_roles",
+    "methods": [
+      "GET"
+    ],
+    "desc": "公开角色列表（复刻 public_roles.php）：角色徽章",
+    "paramsText": "[]",
+    "example": "{\"code\":200,\"message\":\"获取成功\",\"data\":[{\"id\":1,\"name\":\"super_admin\",\"display_name\":\"超级管理员\",\"badge_color\":\"#b8860b\"}]}",
+    "group": "运营"
+  },
+  {
+    "path": "/doo/server/api/v4/check_update",
+    "methods": [
+      "GET",
+      "POST"
+    ],
+    "desc": "版本更新检查（复刻 check_update.php）：版本比较+WGT/APK 分流+文件存在性检查+降级逻辑+changelog",
+    "paramsText": "[{\"name\": \"version\", \"required\": 1, \"desc\": \"当前版本号（如 2.5.9）\"}]",
+    "example": "{\"code\":200,\"message\":\"检查成功\",\"data\":{\"currentVersion\":\"1.0.0\",\"latestVersion\":\"2.7.0\",\"hasUpdate\":true,\"downloadUrl\":\"http://.../app_v2_7_0.apk\"}}",
+    "group": "运营"
+  },
+  {
+    "path": "/doo/server/api/v4/overtime",
+    "methods": [
+      "GET"
+    ],
+    "desc": "加班记录查询（复刻 overtime.php GET）：summary/月份明细/rate_config；action 按 HTTP 方法分派",
+    "paramsText": "[{\"name\": \"action\", \"required\": 0, \"desc\": \"summary=汇总\"}, {\"name\": \"month\", \"required\": 0, \"desc\": \"YYYY-MM 月份\"}]",
+    "example": "{\"code\":200,\"data\":{\"records\":[],\"total_hours\":\"0.0\",\"salary_config\":{\"base_salary\":2660,\"overtime_rate\":15.29}}}",
+    "group": "加班"
+  },
+  {
+    "path": "/doo/server/api/v4/overtime",
+    "methods": [
+      "POST"
+    ],
+    "desc": "添加加班记录（复刻 overtime.php POST）：salary = hours × rate × multiplier",
+    "paramsText": "[{\"name\": \"date\", \"required\": 1, \"desc\": \"日期\"}, {\"name\": \"hours\", \"required\": 1, \"desc\": \"小时数\"}, {\"name\": \"rate\", \"required\": 1, \"desc\": \"时薪\"}, {\"name\": \"type\", \"required\": 1, \"desc\": \"normal/weekend/holiday\"}]",
+    "example": "{\"code\":200,\"message\":\"添加成功\",\"data\":{\"salary\":45.87}}",
+    "group": "加班"
+  },
+  {
+    "path": "/doo/server/api/v4/overtime",
+    "methods": [
+      "PUT"
+    ],
+    "desc": "更新加班记录/保存薪资配置（复刻 overtime.php PUT）：action=update_overtime / save_salary；WHERE id+user_id 防越权",
+    "paramsText": "[{\"name\": \"action\", \"required\": 1, \"desc\": \"update_overtime/save_salary\"}, {\"name\": \"id\", \"required\": 0, \"desc\": \"记录ID（update_overtime）\"}, {\"name\": \"month\", \"required\": 0, \"desc\": \"YYYY-MM（save_salary 按月 upsert）\"}]",
+    "example": "{\"code\":200,\"message\":\"更新成功\"}",
+    "group": "加班"
+  },
+  {
+    "path": "/doo/server/api/v4/overtime",
+    "methods": [
+      "DELETE"
+    ],
+    "desc": "删除加班记录（复刻 overtime.php DELETE）：须 id+user_id 双参数",
+    "paramsText": "[{\"name\": \"id\", \"required\": 1, \"desc\": \"记录ID\"}, {\"name\": \"user_id\", \"required\": 1, \"desc\": \"用户ID（防越权）\"}]",
+    "example": "{\"code\":200,\"message\":\"删除成功\"}",
+    "group": "加班"
+  },
+  {
+    "path": "/doo/server/api/v4/recommend_images",
+    "methods": [
+      "GET"
+    ],
+    "desc": "推荐图片（复刻 recommend_images.php 融合算法）：0.4CB+0.2UserCF+0.2ItemCF+0.2Hot、MMR 类别配额、视觉指纹去重、置顶主推、600s 缓存",
+    "paramsText": "[{\"name\": \"limit\", \"required\": 0, \"desc\": \"数量\"}, {\"name\": \"scope\", \"required\": 0, \"desc\": \"all=混合池（默认）\"}]",
+    "example": "{\"code\":200,\"message\":\"成功\",\"data\":{\"type\":\"hot\",\"title\":\"热门图片\",\"items\":[...]}}",
+    "group": "推荐"
+  },
+  {
+    "path": "/doo/server/api/v4/add_collection",
+    "methods": [
+      "POST"
+    ],
+    "desc": "添加收藏（复刻 add_collection.php）：内容不存在返回 400",
+    "paramsText": "[{\"name\": \"content_id\", \"required\": 1, \"desc\": \"内容ID\"}]",
+    "example": "{\"code\":200,\"message\":\"收藏成功\"}",
+    "group": "收藏"
+  },
+  {
+    "path": "/doo/server/api/v4/get_collections",
+    "methods": [
+      "GET"
+    ],
+    "desc": "收藏列表（复刻 get_collections.php）",
+    "paramsText": "[{\"name\": \"user_id\", \"required\": 1, \"desc\": \"用户ID\"}]",
+    "example": "{\"code\":200,\"message\":\"获取成功\",\"data\":[]}",
+    "group": "收藏"
+  },
+  {
+    "path": "/doo/server/api/v4/article_authors",
+    "methods": [
+      "GET"
+    ],
+    "desc": "文章作者列表（复刻 article_authors.php）",
+    "paramsText": "[]",
+    "example": "{\"code\":200,\"message\":\"获取成功\",\"data\":[]}",
+    "group": "内容"
+  },
+  {
+    "path": "/doo/server/api/v4/reset_password",
+    "methods": [
+      "POST"
+    ],
+    "desc": "重置密码（复刻 reset_password.php）：验证码查 email_verifications 表",
+    "paramsText": "[{\"name\": \"email\", \"required\": 1, \"desc\": \"邮箱\"}, {\"name\": \"code\", \"required\": 1, \"desc\": \"验证码\"}, {\"name\": \"new_password\", \"required\": 1, \"desc\": \"新密码\"}]",
+    "example": "{\"code\":200,\"message\":\"重置成功\"}",
+    "group": "认证"
+  },
+  {
+    "path": "/doo/server/api/v4/forgot_password",
+    "methods": [
+      "POST"
+    ],
+    "desc": "忘记密码（⚠️ 验证码校验 Node 化，SMTP 邮件发送留 PHP——503 提示走 v1/v2）",
+    "paramsText": "[{\"name\": \"email\", \"required\": 1, \"desc\": \"邮箱\"}]",
+    "example": "{\"code\":503,\"message\":\"邮件发送请走 v1/v2 路径\"}",
+    "group": "认证"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_login",
+    "methods": [
+      "POST"
+    ],
+    "desc": "管理员登录（复刻 admin_auth.php）：bcrypt+角色门槛（非后台角色 403）+admin/super_admin 发全局 token",
+    "paramsText": "[{\"name\": \"username\", \"required\": 1, \"desc\": \"用户名\"}, {\"name\": \"password\", \"required\": 1, \"desc\": \"密码\"}]",
+    "example": "{\"code\":200,\"message\":\"登录成功\",\"data\":{\"id\":3,\"username\":\"admin\"}}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_users",
+    "methods": [
+      "GET"
+    ],
+    "desc": "用户管理-列表（复刻 admin_users.php GET）：发文数算等级 5,10,30,...180",
+    "paramsText": "[{\"name\": \"page\", \"required\": 0, \"desc\": \"页码\"}, {\"name\": \"limit\", \"required\": 0, \"desc\": \"每页数量\"}, {\"name\": \"keyword\", \"required\": 0, \"desc\": \"搜索\"}]",
+    "example": "{\"code\":200,\"message\":\"获取成功\",\"data\":[...]}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_users",
+    "methods": [
+      "POST"
+    ],
+    "desc": "用户管理-创建（复刻 admin_users.php POST）：同步 user_roles",
+    "paramsText": "[{\"name\": \"username\", \"required\": 1, \"desc\": \"用户名\"}, {\"name\": \"password\", \"required\": 1, \"desc\": \"密码\"}, {\"name\": \"role\", \"required\": 0, \"desc\": \"角色\"}]",
+    "example": "{\"code\":200,\"message\":\"创建成功\"}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_users",
+    "methods": [
+      "PUT"
+    ],
+    "desc": "用户管理-更新（复刻 admin_users.php PUT）：ban/mute_expire 空值→NULL 特殊处理+role 同步",
+    "paramsText": "[{\"name\": \"id\", \"required\": 1, \"desc\": \"用户ID\"}, {\"name\": \"status\", \"required\": 0, \"desc\": \"状态\"}, {\"name\": \"role\", \"required\": 0, \"desc\": \"角色\"}]",
+    "example": "{\"code\":200,\"message\":\"更新成功\"}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_users",
+    "methods": [
+      "DELETE"
+    ],
+    "desc": "用户管理-删除（复刻 admin_users.php DELETE）",
+    "paramsText": "[{\"name\": \"id\", \"required\": 1, \"desc\": \"用户ID\"}]",
+    "example": "{\"code\":200,\"message\":\"删除成功\"}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_stats",
+    "methods": [
+      "GET"
+    ],
+    "desc": "数据统计（复刻 admin_stats.php）：7 种 type + view_stats 权限裁剪（editor 只见文章数）",
+    "paramsText": "[{\"name\": \"type\", \"required\": 1, \"desc\": \"overview/category_dist/behavior_stats/table_stats/active_users/content_types/version_downloads\"}]",
+    "example": "{\"code\":200,\"message\":\"获取成功\",\"data\":{\"total_users\":27,\"total_content\":637}}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_content",
+    "methods": [
+      "GET"
+    ],
+    "desc": "内容管理-列表（复刻 admin_content.php GET）：筛选/回收站",
+    "paramsText": "[{\"name\": \"page\", \"required\": 0, \"desc\": \"页码\"}, {\"name\": \"status\", \"required\": 0, \"desc\": \"状态\"}, {\"name\": \"category\", \"required\": 0, \"desc\": \"分类\"}, {\"name\": \"trash\", \"required\": 0, \"desc\": \"1=回收站\"}]",
+    "example": "{\"code\":200,\"message\":\"获取成功\",\"data\":[...]}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_content",
+    "methods": [
+      "POST"
+    ],
+    "desc": "内容管理-操作（复刻 admin_content.php POST）：6 action 软硬删/审核",
+    "paramsText": "[{\"name\": \"action\", \"required\": 1, \"desc\": \"delete/restore/hard_delete/approve/reject/recommend\"}, {\"name\": \"id\", \"required\": 1, \"desc\": \"内容ID\"}]",
+    "example": "{\"code\":200,\"message\":\"操作成功\"}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_content",
+    "methods": [
+      "PUT"
+    ],
+    "desc": "内容管理-更新（复刻 admin_content.php PUT）：标签/分类/推荐编辑",
+    "paramsText": "[{\"name\": \"id\", \"required\": 1, \"desc\": \"内容ID\"}, {\"name\": \"tags\", \"required\": 0, \"desc\": \"标签\"}, {\"name\": \"category\", \"required\": 0, \"desc\": \"分类\"}]",
+    "example": "{\"code\":200,\"message\":\"更新成功\"}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_content",
+    "methods": [
+      "DELETE"
+    ],
+    "desc": "内容管理-删除（复刻 admin_content.php DELETE）：软删进回收站",
+    "paramsText": "[{\"name\": \"id\", \"required\": 1, \"desc\": \"内容ID\"}]",
+    "example": "{\"code\":200,\"message\":\"删除成功\"}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_recommend",
+    "methods": [
+      "GET"
+    ],
+    "desc": "推荐管理（复刻 admin_recommend.php）：9 action（contents/algo_config/groups/fingerprints/dedup/pin/toggle/tag_one/overview）",
+    "paramsText": "[{\"name\": \"action\", \"required\": 1, \"desc\": \"overview/algo_config/contents/groups/fingerprints/pin/toggle/tag_one\"}]",
+    "example": "{\"code\":200,\"message\":\"成功\",\"data\":{\"algorithm\":{\"name\":\"融合推荐\"}}}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_recommend",
+    "methods": [
+      "POST"
+    ],
+    "desc": "推荐管理-写操作（复刻 admin_recommend.php POST）：save_algo_config/dedup/pin/toggle/tag_one",
+    "paramsText": "[{\"name\": \"action\", \"required\": 1, \"desc\": \"save_algo_config/dedup/pin/toggle/tag_one\"}]",
+    "example": "{\"code\":200,\"message\":\"成功\"}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_carousels",
+    "methods": [
+      "GET"
+    ],
+    "desc": "轮播管理-列表（复刻 admin_carousels.php GET）",
+    "paramsText": "[]",
+    "example": "{\"code\":200,\"message\":\"获取成功\",\"data\":[...]}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_carousels",
+    "methods": [
+      "POST"
+    ],
+    "desc": "轮播管理-创建（复刻 admin_carousels.php POST）",
+    "paramsText": "[{\"name\": \"title\", \"required\": 1, \"desc\": \"标题\"}, {\"name\": \"image\", \"required\": 1, \"desc\": \"图片URL\"}, {\"name\": \"sort_order\", \"required\": 0, \"desc\": \"排序\"}]",
+    "example": "{\"code\":200,\"message\":\"创建成功\"}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_carousels",
+    "methods": [
+      "PUT"
+    ],
+    "desc": "轮播管理-更新（复刻 admin_carousels.php PUT）",
+    "paramsText": "[{\"name\": \"id\", \"required\": 1, \"desc\": \"轮播ID\"}, {\"name\": \"is_active\", \"required\": 0, \"desc\": \"是否启用\"}]",
+    "example": "{\"code\":200,\"message\":\"更新成功\"}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_carousels",
+    "methods": [
+      "DELETE"
+    ],
+    "desc": "轮播管理-删除（复刻 admin_carousels.php DELETE）",
+    "paramsText": "[{\"name\": \"id\", \"required\": 1, \"desc\": \"轮播ID\"}]",
+    "example": "{\"code\":200,\"message\":\"删除成功\"}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_feedback",
+    "methods": [
+      "GET"
+    ],
+    "desc": "反馈管理-列表（复刻 admin_feedback.php GET）",
+    "paramsText": "[{\"name\": \"status\", \"required\": 0, \"desc\": \"状态筛选\"}]",
+    "example": "{\"code\":200,\"message\":\"获取成功\",\"data\":[...]}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_feedback",
+    "methods": [
+      "PUT"
+    ],
+    "desc": "反馈管理-回复（复刻 admin_feedback.php PUT）",
+    "paramsText": "[{\"name\": \"id\", \"required\": 1, \"desc\": \"反馈ID\"}, {\"name\": \"reply\", \"required\": 1, \"desc\": \"回复内容\"}]",
+    "example": "{\"code\":200,\"message\":\"回复成功\"}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_feedback",
+    "methods": [
+      "DELETE"
+    ],
+    "desc": "反馈管理-删除（复刻 admin_feedback.php DELETE）",
+    "paramsText": "[{\"name\": \"id\", \"required\": 1, \"desc\": \"反馈ID\"}]",
+    "example": "{\"code\":200,\"message\":\"删除成功\"}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_reports",
+    "methods": [
+      "GET"
+    ],
+    "desc": "举报管理-列表（复刻 admin_reports.php GET）",
+    "paramsText": "[{\"name\": \"status\", \"required\": 0, \"desc\": \"状态筛选\"}]",
+    "example": "{\"code\":200,\"message\":\"获取成功\",\"data\":[...]}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_reports",
+    "methods": [
+      "PUT"
+    ],
+    "desc": "举报管理-处理（复刻 admin_reports.php PUT）",
+    "paramsText": "[{\"name\": \"id\", \"required\": 1, \"desc\": \"举报ID\"}, {\"name\": \"status\", \"required\": 1, \"desc\": \"处理状态\"}]",
+    "example": "{\"code\":200,\"message\":\"处理成功\"}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_reports",
+    "methods": [
+      "DELETE"
+    ],
+    "desc": "举报管理-删除（复刻 admin_reports.php DELETE）",
+    "paramsText": "[{\"name\": \"id\", \"required\": 1, \"desc\": \"举报ID\"}]",
+    "example": "{\"code\":200,\"message\":\"删除成功\"}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_comments",
+    "methods": [
+      "GET"
+    ],
+    "desc": "评论管理-列表（复刻 admin_comments.php GET）",
+    "paramsText": "[{\"name\": \"page\", \"required\": 0, \"desc\": \"页码\"}]",
+    "example": "{\"code\":200,\"message\":\"获取成功\",\"data\":[...]}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_comments",
+    "methods": [
+      "PUT"
+    ],
+    "desc": "评论管理-更新（复刻 admin_comments.php PUT）",
+    "paramsText": "[{\"name\": \"id\", \"required\": 1, \"desc\": \"评论ID\"}, {\"name\": \"content\", \"required\": 1, \"desc\": \"新内容\"}]",
+    "example": "{\"code\":200,\"message\":\"更新成功\"}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_comments",
+    "methods": [
+      "DELETE"
+    ],
+    "desc": "评论管理-删除（复刻 admin_comments.php DELETE）",
+    "paramsText": "[{\"name\": \"id\", \"required\": 1, \"desc\": \"评论ID\"}]",
+    "example": "{\"code\":200,\"message\":\"删除成功\"}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_database",
+    "methods": [
+      "GET"
+    ],
+    "desc": "数据库工具-查询（复刻 admin_database.php GET）：表列表/表结构",
+    "paramsText": "[{\"name\": \"action\", \"required\": 1, \"desc\": \"tables/structure\"}]",
+    "example": "{\"code\":200,\"message\":\"获取成功\",\"data\":[...]}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_database",
+    "methods": [
+      "POST"
+    ],
+    "desc": "数据库工具-执行（复刻 admin_database.php POST）：迁移/维护",
+    "paramsText": "[{\"name\": \"action\", \"required\": 1, \"desc\": \"migrate/maintain\"}]",
+    "example": "{\"code\":200,\"message\":\"执行成功\"}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_system_config",
+    "methods": [
+      "GET"
+    ],
+    "desc": "系统配置-查询（复刻 admin_system_config.php GET）",
+    "paramsText": "[]",
+    "example": "{\"code\":200,\"message\":\"获取成功\",\"data\":{...}}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_system_config",
+    "methods": [
+      "POST"
+    ],
+    "desc": "系统配置-保存（复刻 admin_system_config.php POST）",
+    "paramsText": "[{\"name\": \"key\", \"required\": 1, \"desc\": \"配置键\"}, {\"name\": \"value\", \"required\": 1, \"desc\": \"配置值\"}]",
+    "example": "{\"code\":200,\"message\":\"保存成功\"}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/system_monitor",
+    "methods": [
+      "GET"
+    ],
+    "desc": "系统监控（复刻 system_monitor.php）：服务器/数据库/API 统计",
+    "paramsText": "[]",
+    "example": "{\"code\":200,\"message\":\"获取系统监控信息成功\",\"data\":{\"server_status\":{...}}}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/splash_config",
+    "methods": [
+      "GET"
+    ],
+    "desc": "启动页配置-查询（复刻 splash_config.php GET）",
+    "paramsText": "[]",
+    "example": "{\"code\":200,\"message\":\"获取成功\",\"data\":{...}}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/splash_config",
+    "methods": [
+      "POST"
+    ],
+    "desc": "启动页配置-保存（复刻 splash_config.php POST）",
+    "paramsText": "[{\"name\": \"enabled\", \"required\": 1, \"desc\": \"是否启用\"}, {\"name\": \"title\", \"required\": 0, \"desc\": \"标题\"}, {\"name\": \"bg_color\", \"required\": 0, \"desc\": \"背景色\"}]",
+    "example": "{\"code\":200,\"message\":\"保存成功\"}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/migrate_feedback",
+    "methods": [
+      "POST"
+    ],
+    "desc": "反馈表迁移（复刻 migrate_feedback.php）",
+    "paramsText": "[]",
+    "example": "{\"code\":200,\"message\":\"迁移完成\"}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_ai_logs",
+    "methods": [
+      "GET"
+    ],
+    "desc": "AI 日志查询（复刻 admin_ai_logs.php）",
+    "paramsText": "[{\"name\": \"page\", \"required\": 0, \"desc\": \"页码\"}, {\"name\": \"limit\", \"required\": 0, \"desc\": \"每页数量\"}]",
+    "example": "{\"code\":200,\"message\":\"获取成功\",\"data\":[...]}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_behaviors",
+    "methods": [
+      "GET"
+    ],
+    "desc": "行为分析-查询（复刻 admin_behaviors.php）：9 action 统计",
+    "paramsText": "[{\"name\": \"action\", \"required\": 1, \"desc\": \"overview/trend/type_dist/...（9 种）\"}]",
+    "example": "{\"code\":200,\"message\":\"获取成功\",\"data\":{...}}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_behaviors",
+    "methods": [
+      "POST"
+    ],
+    "desc": "行为分析-操作（复刻 admin_behaviors.php POST）",
+    "paramsText": "[{\"name\": \"action\", \"required\": 1, \"desc\": \"清理/导出等\"}]",
+    "example": "{\"code\":200,\"message\":\"操作成功\"}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_permissions",
+    "methods": [
+      "GET"
+    ],
+    "desc": "权限管理-列表（复刻 admin_permissions.php GET）：角色 CRUD+用户角色分配",
+    "paramsText": "[]",
+    "example": "{\"code\":200,\"message\":\"获取成功\",\"data\":[...]}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_permissions",
+    "methods": [
+      "POST"
+    ],
+    "desc": "权限管理-创建角色（复刻 admin_permissions.php POST）",
+    "paramsText": "[{\"name\": \"name\", \"required\": 1, \"desc\": \"角色名\"}, {\"name\": \"permissions\", \"required\": 1, \"desc\": \"权限列表\"}]",
+    "example": "{\"code\":200,\"message\":\"创建成功\"}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_permissions",
+    "methods": [
+      "PUT"
+    ],
+    "desc": "权限管理-更新角色（复刻 admin_permissions.php PUT）",
+    "paramsText": "[{\"name\": \"id\", \"required\": 1, \"desc\": \"角色ID\"}, {\"name\": \"permissions\", \"required\": 1, \"desc\": \"权限列表\"}]",
+    "example": "{\"code\":200,\"message\":\"更新成功\"}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_permissions",
+    "methods": [
+      "DELETE"
+    ],
+    "desc": "权限管理-删除角色（复刻 admin_permissions.php DELETE）",
+    "paramsText": "[{\"name\": \"id\", \"required\": 1, \"desc\": \"角色ID\"}]",
+    "example": "{\"code\":200,\"message\":\"删除成功\"}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_my_permissions",
+    "methods": [
+      "GET"
+    ],
+    "desc": "我的权限（复刻 admin_my_permissions.php）：当前用户权限列表",
+    "paramsText": "[]",
+    "example": "{\"code\":200,\"message\":\"获取成功\",\"data\":[...]}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_apis",
+    "methods": [
+      "GET"
+    ],
+    "desc": "API 列表查询（复刻 admin_apis.php）：全量接口分组/方法/描述/状态",
+    "paramsText": "[]",
+    "example": "{\"code\":200,\"data\":[{\"group\":\"🔐 认证\",\"count\":8,\"items\":[...]}]}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_api_version",
+    "methods": [
+      "GET"
+    ],
+    "desc": "API 版本查询（复刻 admin_api_version.php）：当前版本+supported 列表",
+    "paramsText": "[]",
+    "example": "{\"code\":200,\"message\":\"成功\",\"data\":{\"version\":\"v3\",\"supported\":[\"v1\",\"v2\",\"v3\"]}}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_api_version",
+    "methods": [
+      "POST"
+    ],
+    "desc": "API 版本切换（复刻 admin_api_version.php）：v1/v2/v3 白名单，v4 拒绝 400；切 v3 后 App 下次启动自动跟随",
+    "paramsText": "[{\"name\": \"version\", \"required\": 1, \"desc\": \"v1/v2/v3\"}]",
+    "example": "{\"code\":200,\"message\":\"已切换到 v3（App 端下次启动自动跟随）\",\"data\":{\"version\":\"v3\"}}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_v2api",
+    "methods": [
+      "GET"
+    ],
+    "desc": "v2 API 列表（复刻 admin_v2api.php GET）",
+    "paramsText": "[]",
+    "example": "{\"code\":200,\"message\":\"获取成功\",\"data\":[...]}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_v2api",
+    "methods": [
+      "POST"
+    ],
+    "desc": "v2 API 管理（复刻 admin_v2api.php POST）：单个/一键创建/删除（操作 v2/ 软链接）",
+    "paramsText": "[{\"name\": \"action\", \"required\": 1, \"desc\": \"create/create_all/delete\"}, {\"name\": \"name\", \"required\": 0, \"desc\": \"接口名\"}]",
+    "example": "{\"code\":200,\"message\":\"创建成功\"}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_api_docs",
+    "methods": [
+      "GET"
+    ],
+    "desc": "接口文档查询（复刻 admin_api_docs.php GET）：docs/vN.json 全部版本",
+    "paramsText": "[]",
+    "example": "{\"code\":200,\"message\":\"成功\",\"data\":{\"versions\":[\"v1\",\"v2\",\"v3\"],\"docs\":{...}}}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/admin_api_docs",
+    "methods": [
+      "POST"
+    ],
+    "desc": "接口文档管理（复刻 admin_api_docs.php POST）：save/delete/list 分版本文档",
+    "paramsText": "[{\"name\": \"action\", \"required\": 1, \"desc\": \"save/delete/list\"}, {\"name\": \"version\", \"required\": 0, \"desc\": \"v1/v2/v3\"}, {\"name\": \"docs\", \"required\": 0, \"desc\": \"文档数组（save 用）\"}]",
+    "example": "{\"code\":200,\"message\":\"已保存 v3 版本文档（88 个接口）\"}",
+    "group": "管理后台"
+  },
+  {
+    "path": "/doo/server/api/v4/ai_proxy",
+    "methods": [
+      "POST"
+    ],
+    "desc": "AI 聊天代理（复刻 ai_proxy.php）：chat 公开默认/get_config/save_config 写 .env/test；DeepSeek 兼容 /chat/completions",
+    "paramsText": "[{\"name\": \"action\", \"required\": 1, \"desc\": \"chat/get_config/save_config/test\"}, {\"name\": \"message\", \"required\": 0, \"desc\": \"用户消息（chat 用）\"}]",
+    "example": "{\"code\":200,\"data\":{\"reply\":\"您好，我是 Simple App 官方智能客服...\"}}",
+    "group": "管理后台"
+  }
+]

@@ -91,7 +91,7 @@ class Config {
                 'secure' => self::env('SMTP_SECURE', 'ssl'),
                 'user' => self::env('SMTP_USER', ''),
                 'pass' => self::env('SMTP_PASS', ''),
-                'from_email' => self::env('SMTP_FROM', 'your_email@qq.com'),
+                'from_email' => self::env('SMTP_FROM', 'chensauce@qq.com'),
                 'from_name' => self::env('SMTP_FROM_NAME', 'DOO 应用'),
                 'dev_code' => self::env('SMTP_DEV_CODE', 'false') === 'true'
             ],
@@ -101,9 +101,7 @@ class Config {
                 'model' => self::env('AI_MODEL', 'deepseek-chat'),
                 'glm_api_key' => self::env('GLM_API_KEY', ''),
                 'glm_base_url' => self::env('GLM_BASE_URL', 'https://open.bigmodel.cn/api/paas/v4/'),
-                'glm_vision_model' => self::env('GLM_VISION_MODEL', 'glm-4v-flash'),
-                // 用户上传图片后异步自动打标（默认关闭，仅 PHP-FPM 下响应发出后执行）
-                'upload_autotag' => self::env('AI_UPLOAD_AUTOTAG', 'false') === 'true'
+                'glm_vision_model' => self::env('GLM_VISION_MODEL', 'glm-4v-flash')
             ],
             'redis' => [
                 'enabled' => self::env('REDIS_ENABLED', 'true') === 'true',
@@ -111,11 +109,7 @@ class Config {
                 'port' => (int)self::env('REDIS_PORT', 6379),
                 'password' => self::env('REDIS_PASSWORD', ''),
                 'db' => (int)self::env('REDIS_DB', 0),
-                'prefix' => self::env('REDIS_PREFIX', 'doo:'),
-                // PHP session 迁 Redis 开关（默认开；Redis 不可用时自动回退默认文件 session）
-                'session' => self::env('REDIS_SESSION', 'true') === 'true',
-                // Session Redis TTL（秒）；<=0 时取 php.ini 的 session.gc_maxlifetime（默认 1440）
-                'session_ttl' => (int)self::env('REDIS_SESSION_TTL', 0)
+                'prefix' => self::env('REDIS_PREFIX', 'doo:')
             ],
             'security' => [
                 // 反向代理 IP 白名单（逗号分隔）。为空时直接使用 REMOTE_ADDR，

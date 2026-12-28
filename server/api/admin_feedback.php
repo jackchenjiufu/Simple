@@ -11,8 +11,7 @@
  */
 
 if (session_status() === PHP_SESSION_NONE) {
-    require_once __DIR__ . '/../config/Session.php';
-    Session::start();
+    session_start();
 }
 
 // 当通过 index.php 路由时，CORS 头已由 CorsMiddleware 设置

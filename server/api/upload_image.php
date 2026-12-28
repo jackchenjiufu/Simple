@@ -11,7 +11,6 @@ header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-W
 // 引入配置与数据库连接类
 require_once __DIR__ . '/../config/Config.php';
 include_once __DIR__ . '/../config/Database.php';
-require_once __DIR__ . '/../config/TokenAuth.php';
 
 try {
     // 检查请求方法
@@ -131,10 +130,7 @@ try {
     $db = $database->getConnection();
     
     // 从会话获取用户ID（兼容普通用户与后台管理员）
-    if (session_status() === PHP_SESSION_NONE) {
-        require_once __DIR__ . '/../config/Session.php';
-        Session::start();
-    }
+    if (session_status() === PHP_SESSION_NONE) session_start();
     $userId = isset($_SESSION['user_id']) ? $_SESSION['user_id'] : null;
     if (!$userId && isset($_SESSION['admin_id'])) {
         $userId = $_SESSION['admin_id'];
@@ -142,9 +138,8 @@ try {
     // 兼容后台 Token 流（webview 免登录）：全局 admin_token / 用户级 auth_token(64hex) / 仅 token
     // 来源：query 参数 / POST form / X-Admin-Token 头均可
     if (!$userId) {
-        $tk = $_SERVER['HTTP_X_ADMIN_TOKEN'] ?? ($_GET['admin_token'] ?? ($_POST['admin_token'] ?? ''));
-        $uid = isset($_SERVER['HTTP_X_ADMIN_UID']) ? intval($_SERVER['HTTP_X_ADMIN_UID'])
-            : (isset($_GET['admin_uid']) ? intval($_GET['admin_uid']) : (isset($_POST['admin_uid']) ? intval($_POST['admin_uid']) : 0));
+        $tk = $_GET['admin_token'] ?? ($_POST['admin_token'] ?? ($_SERVER['HTTP_X_ADMIN_TOKEN'] ?? ''));
+        $uid = isset($_GET['admin_uid']) ? intval($_GET['admin_uid']) : (isset($_POST['admin_uid']) ? intval($_POST['admin_uid']) : 0);
         $globalToken = getenv('ADMIN_TOKEN') ?: Config::get('api.admin_token', '');
         $tokenValid = false;
         if (is_string($tk) && $tk !== '' && $globalToken !== '' && $tk === $globalToken) {
@@ -152,11 +147,17 @@ try {
             $tokenValid = true;
             $userId = $uid > 0 ? $uid : 0;
         } elseif (is_string($tk) && strlen($tk) === 64 && ctype_xdigit($tk)) {
-            // token → 用户走 TokenAuth（Redis 缓存优先，未命中/Redis 不可用查库）
-            // 与原有逻辑等价：token 有效即以 token 所属用户为准（uid 匹配时两者相同）
-            $tokenUser = TokenAuth::findUserByToken($db, $tk);
-            if ($tokenUser) {
-                $userId = (int)$tokenUser['id'];
+            if ($uid > 0) {
+                $chk = $db->prepare("SELECT id FROM users WHERE id = ? AND auth_token = ? UNION ALL SELECT user_id AS id FROM user_tokens WHERE user_id = ? AND token = ? LIMIT 1");
+                $chk->execute(array($uid, $tk, $uid, $tk));
+                $row = $chk->fetch(PDO::FETCH_ASSOC);
+                if ($row) $userId = (int)$row['id'];
+            }
+            if (!$userId) {
+                $chk = $db->prepare("SELECT id FROM users WHERE auth_token = ? UNION ALL SELECT user_id AS id FROM user_tokens WHERE token = ? LIMIT 1");
+                $chk->execute(array($tk, $tk));
+                $row = $chk->fetch(PDO::FETCH_ASSOC);
+                if ($row) $userId = (int)$row['id'];
             }
             $tokenValid = $userId > 0;
         }
@@ -292,32 +293,7 @@ try {
             "category" => $category
         )
     ), JSON_UNESCAPED_UNICODE);
-
-    // ════════════════════════════════════════════════════════════
-    // GLM 自动打标（可选开关：.env 配 AI_UPLOAD_AUTOTAG=true，默认关闭）
-    // 必须在响应发出后执行：fastcgi_finish_request() 先把响应 flush 给客户端再继续跑，
-    // 不拉长上传响应时间；非 PHP-FPM 环境没有该函数，直接跳过（交给后台「批量 AI 打标」）。
-    // ════════════════════════════════════════════════════════════
-    if (Config::get('ai.upload_autotag', false)
-        && function_exists('fastcgi_finish_request')
-        && (string)Config::get('ai.glm_api_key', '') !== '') {
-        fastcgi_finish_request();
-        try {
-            require_once __DIR__ . '/tag_glm.php';
-            // 本地文件路径直接打标，避免 HTTP 回环下载
-            $tagRes = glmTagImage($uploadFilePath);
-            if (!empty($tagRes['ok'])) {
-                $td = $tagRes['data'];
-                $tagStmt = $db->prepare("UPDATE content SET category = ?, tags = ? WHERE id = ?");
-                $tagStmt->execute(array($td['category'], json_encode($td['tags'], JSON_UNESCAPED_UNICODE), $imageId));
-                require_once __DIR__ . '/../config/Cache.php';
-                Cache::forget('recommend:images:*');
-            }
-        } catch (Throwable $e) {
-            // 自动打标失败不影响已成功的上传
-        }
-    }
-
+    
 } catch (Exception $e) {
     // 捕获异常
     http_response_code(400);

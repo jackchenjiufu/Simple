@@ -8,8 +8,7 @@
  * POST action=password → 修改当前管理员密码（校验旧密码）
  * POST action=flush    → 清空全部缓存
  */
-require_once __DIR__ . '/../config/Session.php';
-Session::start();
+if (session_status() === PHP_SESSION_NONE) session_start();
 header("Content-Type: application/json; charset=UTF-8");
 header("Access-Control-Allow-Methods: GET, POST, OPTIONS");
 header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With");
@@ -111,9 +110,6 @@ try {
             writeSetting($db, 'site_name', $name);
             writeSetting($db, 'site_desc', $desc);
             writeSetting($db, 'logo_url', $logo);
-            // v2/site_info.php 带 300s 缓存：站点信息变更后立即失效（不影响 v1 行为）
-            require_once __DIR__ . '/../config/Cache.php';
-            Cache::forget('site_info:*');
             echo json_encode(array('code' => 200, 'message' => '站点信息已保存'), JSON_UNESCAPED_UNICODE);
         } else {
             echo json_encode(array('code' => 200, 'message' => '成功', 'data' => array(

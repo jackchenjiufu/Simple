@@ -12,6 +12,8 @@ $currentVersion = '1.0.0';
 $appVersion = '';
 // 已装热更新资源包版本：只用于热更新比对，不参与全量包判断
 $clientWgtVersion = '';
+// 客户端平台：ios / android（热更新包按平台区分，compilerVersion 不同）
+$clientPlatform = '';
 // 最新APP版本号
 $latestVersion = '1.0.0';
 // 是否有更新
@@ -35,9 +37,25 @@ try {
         if (isset($input['wgtVersion'])) {
             $clientWgtVersion = $input['wgtVersion'];
         }
+        if (isset($input['platform'])) {
+            $clientPlatform = strtolower(trim((string)$input['platform']));
+        }
     } else if (isset($_GET['currentVersion'])) {
         // 如果是GET请求，从URL参数获取
         $currentVersion = $_GET['currentVersion'];
+        if (isset($_GET['platform'])) {
+            $clientPlatform = strtolower(trim((string)$_GET['platform']));
+        }
+    }
+
+    // 没带 platform 的旧客户端：按 UA 兜底认 iOS（iPhone/iPad 的 UA）
+    if ($clientPlatform !== 'ios') {
+        $ua = $_SERVER['HTTP_USER_AGENT'] ?? '';
+        if (stripos($ua, 'iPhone') !== false || stripos($ua, 'iPad') !== false) {
+            $clientPlatform = 'ios';
+        } else {
+            $clientPlatform = 'android';
+        }
     }
 
     // 旧客户端只报一个号，且热更新过的设备报的是「资源包号」（可能高于安装包号）。
@@ -78,7 +96,12 @@ try {
 
     // 查询最新热更新（wgt）记录：仅供 App 静默热更新，不参与版本提示与更新日志
     $hotUpdate = null;
-    $hotQuery = "SELECT version, download_url, description FROM app_versions WHERE update_type='wgt' ORDER BY id DESC LIMIT 1";
+    // 热更新包按平台下发：iOS 的包 compilerVersion=5.24（配 iOS 基座），Android 的 5.15 —— 不能混装
+    if ($clientPlatform === 'ios') {
+        $hotQuery = "SELECT version, download_url, description FROM app_versions WHERE update_type='wgt' AND platform='ios' ORDER BY id DESC LIMIT 1";
+    } else {
+        $hotQuery = "SELECT version, download_url, description FROM app_versions WHERE update_type='wgt' AND platform IN ('', 'android') ORDER BY id DESC LIMIT 1";
+    }
     $hotStmt = $db->prepare($hotQuery);
     $hotStmt->execute();
     $hotRow = $hotStmt->fetch(PDO::FETCH_ASSOC);
@@ -126,6 +149,32 @@ try {
         $forceUpdate = (int)($result['force_update'] ?? 0);
     }
 
+    // 2026-12-28：iOS 端只走 wgt 热更新（不能装 APK）；安卓端在存在 APK 全量更新或 wgt 不高于已装版本时不下发 wgt。
+    if ($clientPlatform === "ios") {
+        $hasUpdate = false;
+        $downloadUrl = "";
+        $apkDownloadUrl = "";
+    }
+    if ($hotUpdate) {
+        $hotVer = $hotUpdate["version"] ?? "";
+        if ($clientPlatform === "ios") {
+            $baseWgt = $clientWgtVersion !== "" ? $clientWgtVersion : $apkVersionForCheck;
+            if ($hotVer === "" || version_compare($hotVer, $baseWgt, "<=")) {
+                $hotUpdate = null;
+            }
+        } else {
+            // 安卓：小更新尽量热更新（陈先生决定）。仅 2.9.5+ (4 Tab 壳) 可吃 wgt；wgt 版本高于已装资源包时优先走 wgt、不提示 APK。
+            $baseWgt = $clientWgtVersion !== "" ? $clientWgtVersion : $apkVersionForCheck;
+            $wgtNewer = ($hotVer !== "" && version_compare($hotVer, $baseWgt, ">"));
+            if ($wgtNewer && version_compare($apkVersionForCheck, "2.9.5", ">=")) {
+                $hasUpdate = false;
+                $downloadUrl = "";
+            } else {
+                $hotUpdate = null;
+            }
+        }
+    }
+
     http_response_code(200);
     echo json_encode(array(
         "message" => "检查成功",
@@ -141,6 +190,7 @@ try {
             "description" => $description ?? '',
             "forceUpdate" => $forceUpdate ?? 0,
             "hotUpdate" => $hotUpdate,
+            "platform" => $clientPlatform,
             "changelog" => $changelog ?? []
         )
     ), JSON_UNESCAPED_UNICODE);

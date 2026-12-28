@@ -1,8 +1,7 @@
 <?php
 // 启动session，用于用户认证
 require_once __DIR__ . '/cors_headers.php';
-require_once __DIR__ . '/../config/Session.php';
-Session::start();
+if (session_status() === PHP_SESSION_NONE) session_start();
 // 设置CORS头，允许跨域请求
 // 设置响应内容类型为JSON
 header("Content-Type: application/json; charset=UTF-8");
@@ -19,8 +18,6 @@ include_once __DIR__ . '/../config/Database.php';
 include_once __DIR__ . '/log_helper.php';
 // 引入速率限制
 require_once __DIR__ . '/../config/RateLimiter.php';
-// 引入 Token 缓存（Redis 优先，Redis 不可用自动回退查库）
-require_once __DIR__ . '/../config/TokenAuth.php';
 
 // 创建数据库实例
 $database = new Database();
@@ -46,7 +43,7 @@ if (
     !empty($data->password)
 ) {
     // 准备SQL查询语句，根据用户名查询用户信息
-    $query = "SELECT id, username, password, nickname, avatar, background_image, email, role, status, ban_expire, mute_expire, delete_requested_at, created_at, level FROM users WHERE username = :username LIMIT 0,1";
+    $query = "SELECT id, username, password, nickname, avatar, background_image, email, role, status, ban_expire, mute_expire, delete_requested_at, created_at, level, birthday FROM users WHERE username = :username LIMIT 0,1";
     // 预处理SQL语句，防止SQL注入
     $stmt = $db->prepare($query);
     // 绑定参数
@@ -120,19 +117,46 @@ if (
         // 将token存储到session中
         $_SESSION['token'] = $token;
         
-        // 读取旧 token（若有）：换 token 后必须立即失效旧 token 的 Redis 缓存，
-        // 否则旧 token 在缓存 TTL 内仍能通过校验（旧设备未真正下线）
-        $oldTokenStmt = $db->prepare("SELECT auth_token FROM users WHERE id = ? LIMIT 1");
-        $oldTokenStmt->execute([$row['id']]);
-        $oldToken = $oldTokenStmt->fetchColumn();
+        // === 多设备登录（最多 3 台）：user_tokens 每个登录会话一行；同一台设备重登只替换自己的旧会话 ===
+        $deviceId = isset($data->device_id) ? trim((string)$data->device_id) : '';
+        $deviceName = isset($data->device_name) ? trim((string)$data->device_name) : '';
+        if (strlen($deviceId) > 64) $deviceId = substr($deviceId, 0, 64);
+        if (strlen($deviceName) > 64) $deviceName = substr($deviceName, 0, 64);
+        try {
+            $db->exec("CREATE TABLE IF NOT EXISTS user_tokens (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                token VARCHAR(64) NOT NULL,
+                device_id VARCHAR(64) NOT NULL DEFAULT '',
+                device_name VARCHAR(64) NOT NULL DEFAULT '',
+                created_at DATETIME NOT NULL,
+                last_seen_at DATETIME NULL,
+                UNIQUE KEY uk_token (token),
+                KEY idx_user (user_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+            if ($deviceId !== '') {
+                // 同一台设备重新登录：删掉它自己的旧会话，不占新名额
+                $delOld = $db->prepare("DELETE FROM user_tokens WHERE user_id = ? AND device_id = ?");
+                $delOld->execute([$row['id'], $deviceId]);
+            }
+            $cntTok = $db->prepare("SELECT COUNT(*) FROM user_tokens WHERE user_id = ?");
+            $cntTok->execute([$row['id']]);
+            if ((int)$cntTok->fetchColumn() >= 3) {
+                // 拒绝时撤销上面已写入的 session 登录态，避免用 session 绕过设备上限
+                unset($_SESSION['user_id'], $_SESSION['username'], $_SESSION['nickname'], $_SESSION['token']);
+                http_response_code(403);
+                echo json_encode(array("message" => "该账号最多同时登录 3 台设备，请先在其它设备退出登录", "code" => 403), JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            $insTok = $db->prepare("INSERT INTO user_tokens (user_id, token, device_id, device_name, created_at, last_seen_at) VALUES (?, ?, ?, ?, NOW(), NOW())");
+            $insTok->execute([$row['id'], $token, $deviceId, $deviceName]);
+        } catch (Exception $e) {
+            // 多设备表异常不阻塞登录（退回旧的单 token 逻辑）
+        }
 
         // 将token持久化到数据库，用于App原生环境跨请求认证
         $tokenStmt = $db->prepare("UPDATE users SET auth_token = ? WHERE id = ?");
         $tokenStmt->execute([$token, $row['id']]);
-
-        // 失效旧 token 缓存 + 预热新 token 缓存（Redis 不可用时静默跳过，校验自动回退查库）
-        TokenAuth::forgetToken($oldToken);
-        TokenAuth::rememberToken($row['id'], $row['username'], $token);
         
         // 确保created_at字段存在
         if (!isset($row['created_at'])) {

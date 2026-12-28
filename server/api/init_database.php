@@ -31,7 +31,7 @@ try {
 
     if ($count == 0) {
         // 插入初始版本
-        $insertSQL = "INSERT INTO app_versions (version, description, download_url) VALUES ('1.0.0', '初始版本', 'http://YOUR_SERVER_IP/doo/server/downloads/app_v1_0_0.apk')";
+        $insertSQL = "INSERT INTO app_versions (version, description, download_url) VALUES ('1.0.0', '初始版本', 'http://139.196.185.197/doo/server/downloads/app_v1_0_0.apk')";
         $db->exec($insertSQL);
     }
 

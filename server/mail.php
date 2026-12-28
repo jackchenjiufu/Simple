@@ -19,12 +19,13 @@ foreach ($autoloadPaths as $p) {
 
 function send_mail(string $toEmail, string $toName, string $subject, string $htmlBody, string $altBody = ''): bool
 {
-    // 未加载 PHPMailer 时直接失败（fail closed）：
-    // 不再把验证码写到任何文件（uploads 目录公开可访问，写入即泄露验证码）。
-    // 开发模式请通过 SMTP_DEV_CODE=true + API 响应返回验证码（见 forgot_password.php）。
+    // 未加载 PHPMailer 时，输出验证码到响应并由 API 返回
     if (!class_exists('PHPMailer\\PHPMailer\\PHPMailer')) {
-        error_log("mail send failed: PHPMailer not available (composer install missing?)");
-        return false;
+        // 从邮件体中提取验证码
+        if (preg_match('/<p[^>]*>\s*(\d{6})\s*<\/p>/', $htmlBody, $m)) {
+            file_put_contents(__DIR__ . '/../uploads/last_code.txt', $m[1]);
+        }
+        return true;
     }
 
     $cfg = Config::get('smtp');
@@ -63,14 +64,6 @@ function send_mail(string $toEmail, string $toName, string $subject, string $htm
 function generate_verification_code(): string
 {
     return sprintf('%06d', random_int(0, 999999));
-}
-
-/**
- * 真实邮件后端是否可用（composer/PHPMailer 已安装）
- */
-function mail_backend_available(): bool
-{
-    return class_exists('PHPMailer\\PHPMailer\\PHPMailer');
 }
 
 function create_verification(int $userId, string $email, string $type = 'password_reset', int $expireMinutes = 15): ?string

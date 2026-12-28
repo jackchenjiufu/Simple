@@ -1,7 +1,6 @@
 <?php
 // 启动session，用于管理员认证
-require_once __DIR__ . '/../config/Session.php';
-Session::start();
+if (session_status() === PHP_SESSION_NONE) session_start();
 require_once __DIR__ . "/cors_headers.php";
 
 // 引入数据库连接类
@@ -51,14 +50,7 @@ if (
         // 移除密码字段，不返回给前端
         unset($row['password']);
         // 附带后台管理 Token（App 内 web-view 免二次登录使用）
-        // 安全约束：仅 super_admin/admin 发放，editor 不发放（与 App 端 login.php 保持一致）；
-        // 且环境变量未配置真实 ADMIN_TOKEN 时不发放（避免默认值被利用）。
-        $adminToken = getenv('ADMIN_TOKEN') ?: (class_exists('Config') ? Config::get('api.admin_token', '') : '');
-        if (in_array($row['role'], ['super_admin', 'admin'], true) && $adminToken !== '') {
-            $row['token'] = $adminToken;
-        } else {
-            $row['token'] = '';
-        }
+        $row['token'] = getenv('ADMIN_TOKEN') ?: '';
 
         // 返回成功响应
         http_response_code(200);

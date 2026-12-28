@@ -5,8 +5,7 @@
  * GET                 → 当前版本 + 可切换版本列表
  * POST action=switch  → 切换版本（version: v1 | v2），全局生效（App 端启动时自动跟随）
  */
-require_once __DIR__ . '/../config/Session.php';
-Session::start();
+if (session_status() === PHP_SESSION_NONE) session_start();
 header("Content-Type: application/json; charset=UTF-8");
 header("Access-Control-Allow-Methods: GET, POST, OPTIONS");
 header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With");
@@ -29,9 +28,9 @@ try {
 
     if ($method === 'POST' && $action === 'switch') {
         $version = trim($input['version'] ?? '');
-        if (!in_array($version, array('v1', 'v2', 'v3'), true)) {
+        if (!in_array($version, array('v1', 'v2', 'v3', 'v4'), true)) {
             http_response_code(400);
-            echo json_encode(array('code' => 400, 'message' => 'version 仅支持 v1、v2 或 v3'), JSON_UNESCAPED_UNICODE);
+            echo json_encode(array('code' => 400, 'message' => 'version 仅支持 v1、v2、v3 或 v4'), JSON_UNESCAPED_UNICODE);
             exit;
         }
         $st = $db->prepare("INSERT INTO api_settings (skey, svalue) VALUES ('api_version', ?) ON DUPLICATE KEY UPDATE svalue = VALUES(svalue)");
@@ -45,7 +44,7 @@ try {
         echo json_encode(array(
             'code' => 200,
             'message' => '成功',
-            'data' => array('version' => $current, 'supported' => array('v1', 'v2', 'v3'))
+            'data' => array('version' => $current, 'supported' => array('v1', 'v2', 'v3', 'v4'))
         ), JSON_UNESCAPED_UNICODE);
     }
 } catch (Exception $e) {

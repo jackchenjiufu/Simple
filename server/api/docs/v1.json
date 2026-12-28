@@ -112,26 +112,6 @@
   {
     "path": "/doo/server/api/content.php",
     "methods": [
-      "GET"
-    ],
-    "desc": "内容详情或分页列表",
-    "paramsText": "[{\"name\": \"id\", \"required\": 0}, {\"name\": \"limit\", \"required\": 0, \"desc\": \"默认20\"}, {\"name\": \"offset\", \"required\": 0}, {\"name\": \"status\", \"required\": 0, \"desc\": \"published等\"}, {\"name\": \"category\", \"required\": 0}]",
-    "example": "{\"message\":\"获取成功\",\"code\":200,\"data\":{\"list\":[{\"id\":1,\"title\":\"标题\",\"content\":\"正文\",\"image_url\":\"\",\"video_url\":\"\",\"category\":\"tech\",\"tags\":[\"a\"]}],\"total\":50}}",
-    "group": "内容"
-  },
-  {
-    "path": "/doo/server/api/content.php",
-    "methods": [
-      "POST"
-    ],
-    "desc": "创建内容（需登录）",
-    "paramsText": "[{\"name\": \"title\", \"required\": 1}, {\"name\": \"content\", \"required\": 1}, {\"name\": \"user_id\", \"required\": 1}, {\"name\": \"image_url\", \"required\": 0}, {\"name\": \"video_url\", \"required\": 0}, {\"name\": \"tags\", \"required\": 0}, {\"name\": \"category\", \"required\": 0}, {\"name\": \"status\", \"required\": 0}]",
-    "example": "{\"message\":\"创建成功\",\"code\":201,\"data\":{\"id\":1}}",
-    "group": "内容"
-  },
-  {
-    "path": "/doo/server/api/content.php",
-    "methods": [
       "PUT"
     ],
     "desc": "更新内容（需登录，仅本人/管理员）",
@@ -184,9 +164,9 @@
     "methods": [
       "GET"
     ],
-    "desc": "文章列表（created_at降序）",
-    "paramsText": "[{\"name\": \"category\", \"required\": 0}, {\"name\": \"limit\", \"required\": 0}, {\"name\": \"offset\", \"required\": 0}]",
-    "example": "{\"message\":\"获取成功\",\"code\":200,\"data\":{\"list\":[{\"id\":1,\"title\":\"文章标题\",\"content\":\"正文\",\"author\":\"admin\",\"created_at\":\"2026-08-23\"}],\"total\":30}}",
+    "desc": "文章列表（发现页三源；created_at 倒序；v1.0.4 新增 keyword 搜索 title/excerpt/content、返回 image_url 缩略图列可空；comments 字段可作评论数展示）",
+    "paramsText": "[{\"name\": \"category\", \"required\": 0, \"desc\": \"来源名 微博/头条/知乎，按 tags 首标签匹配；不传或 all 不过滤\"}, {\"name\": \"keyword\", \"required\": 0, \"desc\": \"v1.0.4 新增，标题/摘要/正文 LIKE 搜索（≤50 字），可与 category 叠加\"}, {\"name\": \"limit\", \"required\": 0, \"desc\": \"默认 20，最大 50\"}, {\"name\": \"offset\", \"required\": 0, \"desc\": \"默认 0\"}]",
+    "example": "{\"message\": \"获取文章列表成功\", \"code\": 200, \"data\": {\"articles\": [{\"id\": 12186, \"title\": \"12月28日 AI观察：今天的热榜\", \"excerpt\": \"今天刷热榜…\", \"content\": \"…\", \"author\": \"Simple AI运营\", \"tags\": [\"AI观察\"], \"category\": \"AI观察\", \"comments\": 0, \"created_at\": \"2026-12-28 09:00:15\", \"image_url\": null, \"cat\": \"AI观察\", \"date\": \"2026-12-28\"}], \"total\": 9720, \"limit\": 20, \"offset\": 0, \"categories\": [{\"cat_name\": \"微博\", \"count\": 427}]}}",
     "group": "内容"
   },
   {
@@ -208,26 +188,6 @@
     "paramsText": "[]",
     "example": "{\"message\":\"获取成功\",\"code\":200,\"data\":[{\"id\":1,\"title\":\"公告标题\",\"content\":\"内容\",\"created_at\":\"2026-08-23\"}]}",
     "group": "内容"
-  },
-  {
-    "path": "/doo/server/api/comments.php",
-    "methods": [
-      "GET"
-    ],
-    "desc": "评论列表",
-    "paramsText": "[{\"name\": \"content_id\", \"required\": 1}, {\"name\": \"page\", \"required\": 0}, {\"name\": \"limit\", \"required\": 0}]",
-    "example": "{\"message\":\"获取成功\",\"code\":200,\"data\":{\"list\":[{\"id\":1,\"user_id\":1,\"content\":\"评论内容\",\"content_id\":10}],\"total\":5,\"page\":1}}",
-    "group": "社交"
-  },
-  {
-    "path": "/doo/server/api/comments.php",
-    "methods": [
-      "POST"
-    ],
-    "desc": "发表评论（需登录）",
-    "paramsText": "[{\"name\": \"content_id\", \"required\": 1}, {\"name\": \"content\", \"required\": 1}, {\"name\": \"parent_id\", \"required\": 0, \"desc\": \"回复某评论\"}]",
-    "example": "{\"message\":\"评论成功\",\"code\":200,\"data\":{\"id\":99}}",
-    "group": "社交"
   },
   {
     "path": "/doo/server/api/report.php",
@@ -254,7 +214,7 @@
     "methods": [
       "POST"
     ],
-    "desc": "通用文件上传（multipart，字段 file）",
+    "desc": "通用文件上传（multipart，字段 file；图片 jpg/png/gif ≤5MB；视频 mp4/mov/avi ≤200MB；返回 data.url）",
     "paramsText": "[{\"name\": \"file\", \"required\": 1, \"desc\": \"multipart文件\"}]",
     "example": "{\"message\":\"上传成功\",\"code\":200,\"data\":{\"url\":\"...\",\"file_id\":1}}",
     "group": "上传"
@@ -280,16 +240,6 @@
     "group": "上传"
   },
   {
-    "path": "/doo/server/api/user_behavior.php",
-    "methods": [
-      "POST"
-    ],
-    "desc": "批量上报用户行为（需登录）",
-    "paramsText": "[{\"name\": \"type\", \"required\": 1, \"desc\": \"page_view/content_click/recommend_show/recommend_click/page_stay\"}, {\"name\": \"content_id\", \"required\": 0}, {\"name\": \"duration\", \"required\": 0}]",
-    "example": "{\"message\":\"已记录\",\"code\":200,\"data\":{\"recorded\":true}}",
-    "group": "行为"
-  },
-  {
     "path": "/doo/server/api/recommend_images.php",
     "methods": [
       "GET"
@@ -308,5 +258,165 @@
     "paramsText": "[]",
     "example": "{\"message\":\"成功\",\"code\":200,\"data\":{\"version\":\"v1\"}}",
     "group": "系统"
+  },
+  {
+    "path": "/doo/server/api/content.php",
+    "methods": [
+      "GET"
+    ],
+    "desc": "内容列表/详情（sort=simple 两层排序：置顶→最新；不传保持旧行为；列表同时返回旧 contentList/pagination 与新 contents/total/limit/offset/page/page_size/has_more；条目新增 source_name/published_at/images/author；status 缺省 published）",
+    "paramsText": "[{\"name\": \"id\", \"required\": 0, \"desc\": \"传 id 返回详情\"}, {\"name\": \"sort\", \"required\": 0, \"desc\": \"simple=置顶→最新（两层）；不传=旧行为；其他值 400\"}, {\"name\": \"page\", \"required\": 0}, {\"name\": \"page_size\", \"required\": 0, \"desc\": \"默认 20，最大 100\"}, {\"name\": \"limit\", \"required\": 0, \"desc\": \"旧参数，缺省 20\"}, {\"name\": \"offset\", \"required\": 0}, {\"name\": \"status\", \"required\": 0, \"desc\": \"默认 published\"}, {\"name\": \"category\", \"required\": 0}]",
+    "example": "{\"message\": \"获取成功\", \"code\": 200, \"data\": {\"contentList\": [{\"id\": 651, \"title\": \"标题\", \"is_pinned\": 1, \"source\": \"doo\", \"source_name\": \"站内\", \"published_at\": \"2026-10-19 00:26:22\", \"images\": null, \"author\": \"DOO\"}], \"pagination\": {\"page\": 1, \"pageSize\": 10, \"total\": 634, \"totalPages\": 64, \"page_size\": 10, \"limit\": 10, \"offset\": 0, \"has_more\": true}, \"contents\": [], \"total\": 634, \"limit\": 10, \"offset\": 0, \"page\": 1, \"page_size\": 10, \"has_more\": true}}",
+    "group": "内容"
+  },
+  {
+    "path": "/doo/server/api/content.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "发帖（type=image 图文 / type=video 视频，需 Bearer 登录，忽略 body user_id；不带 type 走旧逻辑）。image：images 0-9 张、content 必填 1-1000、纯文字允许；video：video_url 必填（upload.php 上传，mp4/mov/avi ≤200MB）、content 选填 0-1000、images 不传；title≤40、tags≤3、source 固定 doo",
+    "paramsText": "[{\"name\": \"type\", \"required\": 1, \"desc\": \"image / video\"}, {\"name\": \"content\", \"required\": 0, \"desc\": \"image 必填 1-1000；video 选填 0-1000（超 1000 报 400 内容最多1000字）\"}, {\"name\": \"images\", \"required\": 0, \"desc\": \"type=image：URL 数组 0-9 张（非必填）\"}, {\"name\": \"video_url\", \"required\": 0, \"desc\": \"type=video 必填，upload.php 返回的 URL\"}, {\"name\": \"image_url\", \"required\": 0, \"desc\": \"type=video 选填封面\"}, {\"name\": \"title\", \"required\": 0, \"desc\": \"≤40 字\"}, {\"name\": \"tags\", \"required\": 0, \"desc\": \"最多 3 个（数组或逗号分隔）\"}, {\"name\": \"category\", \"required\": 0}]",
+    "example": "{\"message\": \"发布成功\", \"code\": 201, \"data\": {\"id\": 663, \"title\": \"\", \"content\": \"正文\", \"images\": null, \"image_url\": \"\", \"video_url\": \"http://139.196.185.197:7070/doo/server/uploads/xxx.mp4\", \"source\": \"doo\", \"source_name\": \"站内\", \"status\": \"published\", \"published_at\": \"2026-12-28 18:10:00\"}}",
+    "group": "内容"
+  },
+  {
+    "path": "/doo/server/api/notifications.php",
+    "methods": [
+      "GET"
+    ],
+    "desc": "通知列表（需登录；notifications 三类 comment/like/follow + 公告 announcements 以 type=system、source=announcement 合并，is_read=1 不计 unread_count）",
+    "paramsText": "[{\"name\": \"page\", \"required\": 0, \"desc\": \"默认 1\"}, {\"name\": \"page_size\", \"required\": 0, \"desc\": \"默认 20，最大 50\"}, {\"name\": \"type\", \"required\": 0, \"desc\": \"all/comment/like/follow/system，默认 all\"}]",
+    "example": "{\"message\": \"获取成功\", \"code\": 200, \"data\": {\"list\": [{\"id\": 7, \"source\": \"notification\", \"type\": \"comment\", \"is_read\": 0, \"actor_user_id\": 5, \"actor_nickname\": \"小明\", \"actor_avatar\": \"\", \"content_id\": 651, \"comment_id\": 108, \"title\": \"小明 评论了你的内容\", \"content\": \"不错\", \"created_at\": \"2026-12-28 09:30:00\"}], \"total\": 1, \"page\": 1, \"page_size\": 20, \"has_more\": false, \"unread_count\": 1}}",
+    "group": "社交"
+  },
+  {
+    "path": "/doo/server/api/notifications.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "标记通知已读（需登录，只能操作自己的通知；read 传 ids（≤100），read_all 全部）",
+    "paramsText": "[{\"name\": \"action\", \"required\": 1, \"desc\": \"read / read_all\"}, {\"name\": \"ids\", \"required\": 0, \"desc\": \"action=read 时必填，int 数组 ≤100\"}]",
+    "example": "{\"message\": \"已标记已读\", \"code\": 200, \"data\": {\"unread_count\": 0}}",
+    "group": "社交"
+  },
+  {
+    "path": "/doo/server/api/comments.php",
+    "methods": [
+      "GET"
+    ],
+    "desc": "评论列表（新增 reply_to_nickname；带 Bearer 时过滤当前用户已拉黑用户的评论，total 同步）",
+    "paramsText": "[{\"name\": \"type\", \"required\": 0, \"desc\": \"article/content，默认 article\"}, {\"name\": \"content_id\", \"required\": 0, \"desc\": \"type=content 必填\"}, {\"name\": \"article_id\", \"required\": 0, \"desc\": \"type=article 必填\"}, {\"name\": \"page\", \"required\": 0}, {\"name\": \"limit\", \"required\": 0, \"desc\": \"默认 20，最大 50\"}]",
+    "example": "{\"message\": \"获取成功\", \"code\": 200, \"data\": [{\"id\": 29, \"user_id\": 15, \"content\": \"评论\", \"parent_id\": 0, \"reply_to_nickname\": null, \"nickname\": \"Simple官方账号\", \"time\": \"12-28 09:30\"}], \"total\": 1, \"page\": 1, \"limit\": 20}",
+    "group": "社交"
+  },
+  {
+    "path": "/doo/server/api/comments.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "发表评论/回复（需登录；1-500 字超长 400、敏感词 400、被拉黑 403、1 秒防连点 429；评论→作者、回复→父评论作者写通知）",
+    "paramsText": "[{\"name\": \"type\", \"required\": 0, \"desc\": \"content/article，默认 content\"}, {\"name\": \"content_id\", \"required\": 0, \"desc\": \"type=content 必填\"}, {\"name\": \"article_id\", \"required\": 0, \"desc\": \"type=article 必填\"}, {\"name\": \"content\", \"required\": 1, \"desc\": \"1-500 字\"}, {\"name\": \"parent_id\", \"required\": 0, \"desc\": \"回复的父评论 ID\"}]",
+    "example": "{\"message\": \"评论成功\", \"code\": 200, \"data\": {\"id\": 109, \"parent_id\": 0, \"reply_to_nickname\": null}, \"total\": 2}",
+    "group": "社交"
+  },
+  {
+    "path": "/doo/server/api/comments.php",
+    "methods": [
+      "DELETE"
+    ],
+    "desc": "删除自己的评论（需登录，物理删除该评论及子回复，返回 200）",
+    "paramsText": "[{\"name\": \"id\", \"required\": 1, \"desc\": \"评论 ID\"}]",
+    "example": "{\"message\": \"删除成功\", \"code\": 200}",
+    "group": "社交"
+  },
+  {
+    "path": "/doo/server/api/content_likes.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "内容点赞 toggle（需登录；未赞+1/已赞-1；返回 liked/likes；点赞给内容作者写通知，未读去重）",
+    "paramsText": "[{\"name\": \"content_id\", \"required\": 1}]",
+    "example": "{\"message\": \"已点赞\", \"code\": 200, \"data\": {\"liked\": true, \"likes\": 3}}",
+    "group": "社交"
+  },
+  {
+    "path": "/doo/server/api/content_collections.php",
+    "methods": [
+      "GET"
+    ],
+    "desc": "我的收藏列表（需登录；content_collections 新表，按收藏时间倒序）",
+    "paramsText": "[{\"name\": \"page\", \"required\": 0}, {\"name\": \"page_size\", \"required\": 0, \"desc\": \"默认 20，最大 50\"}]",
+    "example": "{\"message\": \"获取成功\", \"code\": 200, \"data\": {\"list\": [{\"id\": 651, \"title\": \"标题\", \"source_name\": \"站内\", \"collected_at\": \"2026-12-28 10:00:00\"}], \"total\": 1, \"page\": 1, \"page_size\": 20, \"has_more\": false}}",
+    "group": "社交"
+  },
+  {
+    "path": "/doo/server/api/content_collections.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "内容收藏 toggle（需登录；新表 content_collections，唯一键 user_id+content_id；旧图片收藏 collections 不动）",
+    "paramsText": "[{\"name\": \"content_id\", \"required\": 1}]",
+    "example": "{\"message\": \"已收藏\", \"code\": 200, \"data\": {\"collected\": true, \"collect_count\": 1}}",
+    "group": "社交"
+  },
+  {
+    "path": "/doo/server/api/follows.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "关注 toggle（需登录；不能关注自己 400；目标不存在 404；返回 following/followers；关注给被关注者写通知，未读去重）",
+    "paramsText": "[{\"name\": \"following_id\", \"required\": 1, \"desc\": \"被关注用户 ID\"}]",
+    "example": "{\"message\": \"已关注\", \"code\": 200, \"data\": {\"following\": true, \"followers\": 12}}",
+    "group": "社交"
+  },
+  {
+    "path": "/doo/server/api/reports.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "提交举报（需登录，只认 token 用户；target_type content/comment/user；reason 枚举 spam/porn/abuse/infringement/other；24h 内重复 400「已收到，请勿重复举报」）",
+    "paramsText": "[{\"name\": \"target_type\", \"required\": 1, \"desc\": \"content/comment/user\"}, {\"name\": \"target_id\", \"required\": 1}, {\"name\": \"reason\", \"required\": 1, \"desc\": \"spam/porn/abuse/infringement/other\"}, {\"name\": \"detail\", \"required\": 0, \"desc\": \"≤200 字\"}]",
+    "example": "{\"message\": \"举报已提交\", \"code\": 201, \"data\": {\"id\": 13}}",
+    "group": "社交"
+  },
+  {
+    "path": "/doo/server/api/user_blocks.php",
+    "methods": [
+      "GET"
+    ],
+    "desc": "黑名单列表（需登录，当前用户拉黑的用户）",
+    "paramsText": "[{\"name\": \"page\", \"required\": 0}, {\"name\": \"page_size\", \"required\": 0, \"desc\": \"默认 20，最大 50\"}]",
+    "example": "{\"message\": \"获取成功\", \"code\": 200, \"data\": {\"list\": [{\"id\": 1, \"blocked_id\": 5, \"nickname\": \"小明\", \"avatar\": \"\", \"created_at\": \"2026-12-28 10:00:00\"}], \"total\": 1, \"page\": 1, \"page_size\": 20, \"has_more\": false}}",
+    "group": "社交"
+  },
+  {
+    "path": "/doo/server/api/user_blocks.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "拉黑 toggle（需登录；不能拉黑自己 400；与 messages.php action=block/unblock 同一张表；评论列表过滤 + 评论 403 + 私信拒发生效）",
+    "paramsText": "[{\"name\": \"blocked_id\", \"required\": 1}]",
+    "example": "{\"message\": \"已拉黑\", \"code\": 200, \"data\": {\"blocked\": true}}",
+    "group": "社交"
+  },
+  {
+    "path": "/doo/server/api/user_behavior.php",
+    "methods": [
+      "POST"
+    ],
+    "desc": "行为上报（OpenAPI v1.0.1：5 个埋点事件 feed_view_item/content_click/comment_submit/post_publish/follow_toggle + 兼容旧 page_view/page_stay/rec_view；未登录返回 recorded=false）",
+    "paramsText": "[{\"name\": \"type\", \"required\": 1, \"desc\": \"feed_view_item/content_click/comment_submit/post_publish/follow_toggle/page_view/page_stay/rec_view\"}, {\"name\": \"content_id\", \"required\": 0, \"desc\": \"前四个事件必填\"}, {\"name\": \"position\", \"required\": 0, \"desc\": \"曝光位次，1 起\"}, {\"name\": \"sort_rule\", \"required\": 0, \"desc\": \"只认 simple\"}, {\"name\": \"from_page\", \"required\": 0, \"desc\": \"content_click 来源页 ≤32 字\"}, {\"name\": \"is_reply\", \"required\": 0, \"desc\": \"comment_submit 0/1\"}, {\"name\": \"image_count\", \"required\": 0, \"desc\": \"post_publish 0-9\"}, {\"name\": \"target_user_id\", \"required\": 0, \"desc\": \"follow_toggle 必填\"}, {\"name\": \"action\", \"required\": 0, \"desc\": \"follow_toggle: follow/unfollow\"}, {\"name\": \"duration\", \"required\": 0, \"desc\": \"停留时长（旧字段）\"}]",
+    "example": "{\"message\": \"已记录\", \"code\": 200, \"data\": {\"recorded\": true}}",
+    "group": "行为"
+  },
+  {
+    "path": "/doo/server/api/hot_item.php",
+    "methods": [
+      "GET"
+    ],
+    "desc": "热榜条目站内详情（匿名；article_id 必填，item_no 选填；传 item_no 返回单条，不传返回该文章全部条目；summary/image_url 无详情时为空串，image_url 为本站绝对地址，微博恒为空；400 缺少/非法参数，404 未找到该热榜条目）",
+    "paramsText": "[{\"name\": \"article_id\", \"required\": 1, \"desc\": \"热榜文章 articles.id\"}, {\"name\": \"item_no\", \"required\": 0, \"desc\": \"榜单序号（1 起）；不传返回全部条目\"}]",
+    "example": "{\"code\": 200, \"message\": \"success\", \"data\": {\"article_id\": 12184, \"item_no\": 1, \"source\": \"头条\", \"title\": \"标题\", \"summary\": \"摘要\", \"image_url\": \"http://139.196.185.197:7070/doo/server/uploads/hot/hot_12184_1_ab12cd34.jpg\", \"source_url\": \"https://www.toutiao.com/trending/...\", \"fetched_at\": \"2026-12-29 08:35:12\"}}",
+    "group": "内容"
   }
 ]

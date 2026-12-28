@@ -4,8 +4,7 @@
  * GET: 获取用户的反馈列表（包含处理结果）
  * POST: 提交新的问题反馈
  */
-require_once __DIR__ . '/../config/Session.php';
-Session::start();
+if (session_status() === PHP_SESSION_NONE) session_start();
 require_once __DIR__ . "/cors_headers.php";
 
 include_once __DIR__ . '/../config/Database.php';
