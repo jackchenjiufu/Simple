@@ -16,6 +16,12 @@
 			}
 		},
 		{
+			"path": "pages/tabbar/tabbar-3/tabbar-3",
+			"style": {
+				"navigationStyle": "custom"
+			}
+		},
+		{
 			"path": "pages/auth/login",
 			"style": {
 				"navigationStyle": "custom"
@@ -52,6 +58,12 @@
 			}
 		},
 		{
+			"path": "pages/user/blacklist",
+			"style": {
+				"navigationStyle": "custom"
+			}
+		},
+		{
 			"path": "pages/tabbar/tabbar-2/tabbar-2",
 			"style": {
 				"navigationStyle": "custom"
@@ -83,6 +95,12 @@
 		},
 		{
 			"path": "pages/content/card-detail",
+			"style": {
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/content/post-create",
 			"style": {
 				"navigationStyle": "custom"
 			}
@@ -370,16 +388,10 @@
 				"text": "首页"
 			},
 			{
-				"pagePath": "pages/tabbar/tabbar-2/tabbar-2",
+				"pagePath": "pages/tabbar/tabbar-3/tabbar-3",
 				"iconPath": "static/img/tabbar/guanzhu.png",
 				"selectedIconPath": "static/img/tabbar/guanzhuactive.png",
-				"text": "工时"
-			},
-			{
-				"pagePath": "pages/monitor/index",
-				"iconPath": "static/img/tabbar/monitor.png",
-				"selectedIconPath": "static/img/tabbar/monitoractive.png",
-				"text": "监控"
+				"text": "发现"
 			},
 			{
 				"pagePath": "pages/tabbar/tabbar-4/tabbar-4",

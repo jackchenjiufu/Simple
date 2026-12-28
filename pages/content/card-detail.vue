@@ -22,7 +22,28 @@
 				@longpress="longPressImage"
 				></image>
 		</view>
-		
+
+		<!-- 内容信息与互动（PRD v1.1 §3④：点赞 / 评论 / 收藏 / 关注作者 / 举报 / 拉黑） -->
+		<view class="detail-box" v-if="detail">
+			<text class="d-title" v-if="detail.title">{{ detail.title }}</text>
+			<text class="d-content" v-if="detail.content">{{ detail.content }}</text>
+			<view class="d-meta">
+				<text class="d-src" v-if="detail.source_name">{{ detail.source_name }}</text>
+				<text class="d-time">{{ (detail.published_at || detail.created_at || '').substring(0, 16) }}</text>
+			</view>
+			<view class="d-actions">
+				<view class="act" :class="{ on: liked }" @click="toggleLike">
+					<text class="act-icon">♥</text><text>{{ likes }}</text>
+				</view>
+				<view class="act" :class="{ on: collected }" @click="toggleCollect">
+					<text class="act-icon">★</text><text>{{ collected ? '已收藏' : '收藏' }}</text>
+				</view>
+				<view class="act" v-if="detail.user_id && detail.user_id != myUid" :class="{ on: following }" @click="toggleFollow">
+					<text>{{ following ? '已关注' : '关注' }}</text>
+				</view>
+				<view class="act" @click="reportContentFn"><text>举报</text></view>
+			</view>
+		</view>
 
 	</view>
 </template>
@@ -30,6 +51,8 @@
 <script>
 import NavBar from '../../components/modules/nav-bar/nav-bar.vue';
 import apiConfig from '../../utils/api.js';
+import behavior from '../../utils/behavior.js';
+import reportApi from '../../utils/report-api.js';
 export default {
 	components: { NavBar },
 	data() {
@@ -46,6 +69,13 @@ export default {
 			userInfo: null,
 			isLoggedIn: false,
 			userId: 1,
+			// 内容详情与互动状态（content.php 详情 + toggle 接口）
+			detail: null,
+			liked: false,
+			collected: false,
+			following: false,
+			likes: 0,
+			myUid: 0,
 
 		};
 	},
@@ -114,6 +144,8 @@ export default {
 				cover: 'https://trae-api-cn.mchost.guru/api/ide/v1/text_to_image?prompt=beautiful%20landscape%20photography&image_size=square'
 			};
 		}
+		// 拉内容详情（点赞数/来源/时间/作者，用于互动条）
+		this.fetchDetail();
 	},
 	onUnload() { this.reportStay(); },
 	onHide() { this.reportStay(); },
@@ -149,6 +181,7 @@ export default {
 				this.isLoggedIn = true;
 				this.userInfo = userInfo;
 				this.userId = userInfo.id || 1;
+				this.myUid = userInfo.id || 0;
 			} else {
 				this.isLoggedIn = false;
 				this.userInfo = null;
@@ -220,6 +253,96 @@ export default {
 					});
 				}
 			});
+		},
+
+		// ===== 内容详情与互动（content.php / content_likes / content_collections / follows） =====
+		apiPost(endpoint, data) {
+			return new Promise((resolve, reject) => {
+				uni.request({
+					url: apiConfig.baseUrl + endpoint,
+					method: 'POST',
+					header: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + (uni.getStorageSync('token') || '') },
+					data,
+					success: (r) => {
+						let d = r.data;
+						if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { d = null; } }
+						resolve(d || { code: -1, message: '请求失败' });
+					},
+					fail: () => reject(new Error('network'))
+				});
+			});
+		},
+		fetchDetail() {
+			const id = (this.cardData && this.cardData.id) || 0;
+			if (!id) return;
+			uni.request({
+				url: apiConfig.baseUrl + 'content.php',
+				method: 'GET',
+				data: { id },
+				success: (r) => {
+					let d = r.data;
+					if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { d = null; } }
+					if (d && d.code === 200 && d.data) {
+						this.detail = d.data;
+						this.likes = d.data.likes || 0;
+						if (!this.cardData.title && d.data.title) this.cardData.title = d.data.title;
+						if (!this.cardData.image_url) {
+							const img = d.data.image_url || (Array.isArray(d.data.images) && d.data.images[0]) || '';
+							if (img) this.cardData.image_url = img;
+						}
+						if (!this.cardData.video_url && d.data.video_url) this.cardData.video_url = d.data.video_url;
+					}
+				},
+				fail: () => {}
+			});
+		},
+		requireLogin() {
+			if (uni.getStorageSync('token')) return true;
+			uni.navigateTo({ url: '/pages/auth/login' });
+			return false;
+		},
+		async toggleLike() {
+			if (!this.requireLogin()) return;
+			try {
+				const r = await this.apiPost('content_likes.php', { content_id: this.detail.id });
+				if (r.code === 200) {
+					const now = !!(r.data && r.data.liked);
+					if (now !== this.liked) this.likes = Math.max(0, this.likes + (now ? 1 : -1));
+					this.liked = now;
+				} else {
+					uni.showToast({ title: r.message || '操作失败', icon: 'none' });
+				}
+			} catch (e) { uni.showToast({ title: '网络异常', icon: 'none' }); }
+		},
+		async toggleCollect() {
+			if (!this.requireLogin()) return;
+			try {
+				const r = await this.apiPost('content_collections.php', { content_id: this.detail.id });
+				if (r.code === 200) {
+					this.collected = !!(r.data && r.data.collected);
+					uni.showToast({ title: this.collected ? '已收藏' : '已取消收藏', icon: 'none' });
+				} else {
+					uni.showToast({ title: r.message || '操作失败', icon: 'none' });
+				}
+			} catch (e) { uni.showToast({ title: '网络异常', icon: 'none' }); }
+		},
+		async toggleFollow() {
+			if (!this.requireLogin()) return;
+			const uid = this.detail && this.detail.user_id;
+			if (!uid) return;
+			try {
+				const r = await this.apiPost('follows.php', { following_id: uid });
+				if (r.code === 200) {
+					this.following = !!(r.data && r.data.following);
+					behavior.followToggle(uid, this.following ? 'follow' : 'unfollow');
+				} else {
+					uni.showToast({ title: r.message || '操作失败', icon: 'none' });
+				}
+			} catch (e) { uni.showToast({ title: '网络异常', icon: 'none' }); }
+		},
+		reportContentFn() {
+			if (!this.detail || !this.detail.id) return;
+			reportApi.showReportFlow('content', this.detail.id, '这条内容').catch(() => {});
 		},
 
 		// 保存图片到本地
@@ -338,6 +461,22 @@ export default {
 		height: 100%;
 		object-fit: contain;
 	}
-	
+
+/* 内容信息与互动条 */
+.detail-box {
+	flex-shrink: 0;
+	background: #111111;
+	padding: 20upx 28upx 28upx;
+	color: #ffffff;
+}
+.d-title { display: block; font-size: 30upx; font-weight: 600; color: #ffffff; line-height: 1.4; margin-bottom: 8upx; }
+.d-content { display: block; font-size: 26upx; color: #d0d0d0; line-height: 1.5; margin-bottom: 10upx; }
+.d-meta { display: flex; align-items: center; gap: 12upx; margin-bottom: 16upx; }
+.d-src { font-size: 22upx; color: #9fc1ff; background: rgba(27,68,166,0.5); padding: 2upx 10upx; border-radius: 8upx; }
+.d-time { font-size: 22upx; color: #8a8a8a; }
+.d-actions { display: flex; align-items: center; justify-content: space-between; }
+.act { display: flex; align-items: center; gap: 6upx; padding: 10upx 24upx; border-radius: 32upx; background: rgba(255,255,255,0.08); font-size: 24upx; color: #e0e0e0; }
+.act.on { background: rgba(27,68,166,0.9); color: #ffffff; }
+.act-icon { font-size: 26upx; }
 
 </style>

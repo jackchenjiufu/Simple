@@ -70,6 +70,10 @@
 											<text class="wf-video-tag">视频</text>
 										</view>
 										<view class="wf-mask"></view>
+										<view class="wf-meta" v-if="img.source_name">
+											<text class="wf-src">{{ img.source_name }}</text>
+											<text class="wf-date">{{ (img.published_at || '').substring(0, 10) }}</text>
+										</view>
 										<text class="wf-title">{{ img.title || (img.video_url ? '视频' : '图片') }}</text>
 									</view>
 								</view>
@@ -198,6 +202,7 @@
 
 <script>
 import apiConfig from '../../../utils/api.js';
+import behavior from '../../../utils/behavior.js';
 import { loadRoles, isBadgeRole as badgeRoleFn, badgeLabel as badgeLabelFn, badgeStyle as badgeStyleFn } from '../../../utils/role-badges.js';
 // 请求模块（自带 uni.request 全局 Token 注入副作用），文章列表走缓存
 import requestModule from '../../../utils/request.js';
@@ -409,21 +414,31 @@ export default {
 		goAnnouncement(id) {
 			if (id) uni.navigateTo({ url: '/pages/content/announcement-detail?id=' + id });
 		},
-		// ===== 推荐图片流 =====
+		// ===== 推荐流（PRD v1.1：content.php?sort=simple，置顶 → 最新，两层） =====
 		loadRecommend() {
 			const base = apiConfig.baseUrl;
-			const uid = uni.getStorageSync('userId') || 0;
-			const url = base + 'recommend_images.php' + (uid ? '?user_id=' + uid : '');
 			uni.request({
-				url: url,
+				url: base + 'content.php',
 				method: 'GET',
+				data: { sort: 'simple', limit: 40, offset: 0 },
 				timeout: 10000,
 				success: (res) => {
 					if (res.statusCode === 200 && res.data && res.data.code === 200) {
-						this.recItems = (res.data.data && res.data.data.items) || [];
-						this.recTitle = (res.data.data && res.data.data.title) || '图片推荐';
-						// 推荐曝光上报（前 6 条，供 CTR 统计）
-						this.reportRecView(this.recItems.slice(0, 6));
+						const list = (res.data.data && res.data.data.contents) || [];
+						this.recItems = list.map(c => ({
+							id: c.id,
+							image_url: c.image_url || (Array.isArray(c.images) && c.images[0]) || '',
+							video_url: c.video_url || '',
+							title: c.title || '',
+							source_name: c.source_name || '',
+							published_at: c.published_at || c.created_at || '',
+							is_pinned: c.is_pinned || 0
+						}));
+						this.recTitle = '推荐';
+						// 埋点：feed_view_item（曝光，前 20 条按位次）
+						this.recItems.slice(0, 20).forEach((img, idx) => {
+							if (img && img.id) behavior.feedView(img.id, idx + 1);
+						});
 					}
 				},
 				fail: () => { /* 推荐失败不阻塞页面 */ }
@@ -445,20 +460,11 @@ export default {
 				});
 			});
 		},
-		// 点击推荐图片：上报行为（推荐闭环）并进入详情
+		// 点击推荐图片：上报行为（content_click）并进入详情
 		openImage(img) {
 			if (!img || !img.id) return;
-			const token = uni.getStorageSync('token');
-			const uid = uni.getStorageSync('userId') || 0;
-			if (token && uid) {
-				uni.request({
-					url: apiConfig.baseUrl + 'user_behavior.php?token=' + token,
-					method: 'POST',
-					data: { type: 'content_click', content_id: img.id, duration: 0 },
-					header: { 'Content-Type': 'application/json' },
-					fail: () => {}
-				});
-			}
+			const pos = Math.max(1, this.recItems.findIndex(x => x.id === img.id) + 1);
+			behavior.contentClick(img.id, pos, 'home');
 			// 跳转带图片数据（card-detail 从 query 读取，避免只传 id 无数据）
 			const q = 'id=' + img.id +
 				'&image_url=' + encodeURIComponent(img.image_url || '') +
@@ -943,6 +949,9 @@ export default {
 .wf-video-tag { position: absolute; left: 10upx; top: 10upx; z-index: 2; background: rgba(0,0,0,.55); color: #fff; font-size: 20upx; padding: 2upx 12upx; border-radius: 8upx; }
 .wf-mask { position: absolute; left: 0; right: 0; bottom: 0; height: 60upx; background: linear-gradient(transparent, rgba(0,0,0,.45)); border-radius: 0 0 14upx 14upx; }
 .wf-title { position: absolute; left: 12upx; bottom: 8upx; right: 12upx; color: #fff; font-size: 22upx; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wf-meta { position: absolute; left: 12upx; right: 12upx; bottom: 34upx; display: flex; align-items: center; gap: 8upx; }
+.wf-src { font-size: 18upx; color: #ffffff; background: rgba(27,68,166,0.85); padding: 2upx 8upx; border-radius: 6upx; }
+.wf-date { font-size: 18upx; color: rgba(255,255,255,0.85); }
 
 /* ===== 首页：轮播 + 公告 ===== */
 .banner-wrap { margin-top: 20upx; padding: 0 20upx; }

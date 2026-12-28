@@ -10,6 +10,10 @@
 
     <!-- 顶部导航：与首页 nav-bar 同一套样式（白底 / 88rpx / 文字页签 + 下划线） -->
     <view class="hd" :style="{ top: statusBar + 'px', paddingRight: hdPadRight + 'px' }">
+      <!-- 监控已从 Tab 移入「我 → 系统监控」，被 navigateTo 打开时给返回入口 -->
+      <view class="nav-back" v-if="canBack" @tap="goBack">
+        <text class="nav-back-t">‹</text>
+      </view>
       <view
         class="nav-item"
         :class="{ active: tab === 'overview' }"
@@ -740,6 +744,12 @@ const lastAt = ref(0);
 // 轮询句柄：onHide / onUnload 必须清掉，避免页面在后台一直发请求
 let timer = null;
 
+const canBack = ref(false);
+function goBack() {
+  if ((getCurrentPages() || []).length > 1) uni.navigateBack({ delta: 1 });
+  else uni.switchTab({ url: '/pages/tabbar/tabbar-5/tabbar-5' });
+}
+
 const statusBar = (() => {
   try {
     return uni.getSystemInfoSync().statusBarHeight || 0;
@@ -876,6 +886,7 @@ async function runDetect(manual) {
 
 // 进入页面：只加载一次 + 起一个 60s 定时器，避免重复请求
 onShow(() => {
+  canBack.value = (getCurrentPages() || []).length > 1;
   calcHdPadRight();
   // 监控页签仅超级管理员可见：非超管即便从别的入口进来也直接退回首页
   if (!guardMonitor()) return;
@@ -2008,6 +2019,20 @@ const lastCheckText = computed(() => {
   font-size: 9px;
   line-height: 26rpx;
   text-align: center;
+}
+.nav-back {
+  width: 44rpx;
+  height: 64rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-right: 2rpx;
+}
+.nav-back-t {
+  font-size: 44rpx;
+  line-height: 1;
+  color: #1b44a6;
 }
 .hd-right {
   margin-left: auto;

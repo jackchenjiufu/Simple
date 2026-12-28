@@ -63,6 +63,12 @@
 					</view>
 					<text class="item-arrow">›</text>
 				</view>
+				<view class="settings-item" @click="goBlacklist">
+					<view class="item-left">
+						<text class="item-text">黑名单</text>
+					</view>
+					<text class="item-arrow">›</text>
+				</view>
 			</view>
 
 			<view class="settings-section">
@@ -163,6 +169,10 @@ export default {
 		// 告警推送设置（监控模块）
 		goMonitorPush() {
 			uni.navigateTo({ url: '/pages/monitor/push' });
+		},
+		// 黑名单（PRD v1.1 §5.3：设置 → 黑名单 可解除）
+		goBlacklist() {
+			uni.navigateTo({ url: '/pages/user/blacklist' });
 		},
 		// 加载站点信息（公开接口）
 		loadSiteInfo() {

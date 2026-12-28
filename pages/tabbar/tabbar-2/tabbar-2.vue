@@ -1,6 +1,11 @@
 <template>
 	<view class="content">
 		<view class="status-bar" :style="{ height: statusBarHeight + 'px' }"></view>
+		<!-- 工时已从 Tab 移入「我 → 工时」（PRD v1.1 §4），被 navigateTo 打开时给返回入口 -->
+		<view class="back-bar" v-if="showBack" @click="goBack">
+			<text class="back-arrow">‹</text>
+			<text class="back-text">返回</text>
+		</view>
 		<view class="nav-bar">
 			<view class="nav-left" @click="navChangeMonth(-1)">
 				<text class="nav-arrow">‹</text>
@@ -154,7 +159,7 @@ export default {
 	data() {
 		const now = new Date();
 		return {
-			statusBarHeight: 0, isLoggedIn: false, userInfo: null,
+			statusBarHeight: 0, isLoggedIn: false, userInfo: null, showBack: false,
 			viewYear: now.getFullYear(),
 			viewMonth: now.getMonth() + 1,
 			formDate: `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`,
@@ -264,6 +269,8 @@ export default {
 	onLoad() {
 		const info = uni.getSystemInfoSync();
 		this.statusBarHeight = info.statusBarHeight || 0;
+		// 从「我 → 工时」以页面栈方式进入时显示返回（兼容旧链接直接打开）
+		this.showBack = (getCurrentPages() || []).length > 1;
 		// 登录态与数据加载统一由 onShow 处理，避免首次进入重复请求
 		this.loadHolidays();
 	},
@@ -279,6 +286,10 @@ export default {
 		}
 	},
 	methods: {
+		goBack() {
+			if ((getCurrentPages() || []).length > 1) uni.navigateBack({ delta: 1 });
+			else uni.switchTab({ url: '/pages/tabbar/tabbar-5/tabbar-5' });
+		},
 		async loadHolidays() {
 			// 2026年节假日数据
 			this.holidayMap = [
@@ -510,6 +521,9 @@ export default {
 <style>
 .content { height: 100vh; overflow: hidden; background: #f8f9fb; display: flex; flex-direction: column; }
 .status-bar { width: 100%; background: #ffffff; flex-shrink: 0; }
+.back-bar { display:flex; align-items:center; height:64upx; padding:0 24upx; background:#ffffff; flex-shrink:0; }
+.back-arrow { font-size:36upx; color:#1b44a6; margin-right:6upx; }
+.back-text { font-size:26upx; color:#1b44a6; }
 .nav-bar { display:flex; align-items:center; justify-content:space-between; padding:12upx 24upx 16upx; background:#fff; border-bottom:1px solid #f0f0f0; flex-shrink:0; box-shadow:0 2upx 12upx rgba(0,0,0,0.05); z-index:10; }
 .nav-left, .nav-right { width:80upx; height:60upx; display:flex; align-items:center; justify-content:center; }
 .nav-arrow { font-size:40upx; color:#3071f6; font-weight:600; }

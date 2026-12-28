@@ -46,6 +46,21 @@
 				<text class="menu-text">个人信息</text>
 				<text class="menu-arrow">›</text>
 			</view>
+			<!-- 工时：原 Tab 移入「我 → 工时」（PRD v1.1 §4，原页面原能力不动） -->
+			<view class="menu-item" @click="handleMenuClick('overtime')">
+				<text class="menu-text">工时</text>
+				<text class="menu-arrow">›</text>
+			</view>
+			<!-- 发布图文帖（PRD v1.1 §5.1） -->
+			<view class="menu-item" @click="handleMenuClick('postCreate')">
+				<text class="menu-text">发布图文</text>
+				<text class="menu-arrow">›</text>
+			</view>
+			<!-- 系统监控：原「监控」Tab 移入「我 → 系统监控」 -->
+			<view class="menu-item" @click="handleMenuClick('monitor')">
+				<text class="menu-text">系统监控</text>
+				<text class="menu-arrow">›</text>
+			</view>
 			
 <view class="menu-item" @click="handleMenuClick('feedback')">
 				<text class="menu-text">问题反馈</text>
@@ -464,10 +479,13 @@ export default {
 			// 菜单页面映射
 			const pageMap = {
 				personalInfo: '/pages/user/personal-info', // 个人信息
+				overtime: '/pages/tabbar/tabbar-2/tabbar-2', // 工时（原 Tab，现从「我」进入）
+				monitor: '/pages/monitor/index', // 系统监控（原 Tab，现从「我」进入）
 
 feedback: '/pages/user/my-feedback', // 问题反馈
 				aboutUs: '/pages/info/about-us', // 关于
 				systemSettings: '/pages/info/system-settings', // 系统设置
+				postCreate: '/pages/content/post-create', // 发布图文
 			};
 			
 			// 获取页面URL并跳转

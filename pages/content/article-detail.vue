@@ -194,6 +194,7 @@ import NavBar from '../../components/modules/nav-bar/nav-bar.vue';
 import apiConfig from '../../utils/api.js';
 import config from '../../utils/config.js';
 import reportApi from '../../utils/report-api.js';
+import behavior from '../../utils/behavior.js';
 import { loadRoles, isBadgeRole as badgeRoleFn, badgeLabel as badgeLabelFn, badgeStyle as badgeStyleFn } from '../../utils/role-badges.js';
 
 export default {
@@ -531,11 +532,8 @@ export default {
 								const idMap = {};
 								that.commentList.concat(items).forEach((c) => { idMap[c.id] = c.nickname; });
 								items.forEach((c) => {
-									if (c.parent_id > 0 && idMap[c.parent_id]) {
-										c.reply_to = idMap[c.parent_id];
-									} else {
-										c.reply_to = '';
-									}
+									// 服务端新增 reply_to_nickname；老接口无此字段时回退用父评论映射
+									c.reply_to = c.reply_to_nickname || (c.parent_id > 0 && idMap[c.parent_id]) || '';
 								});
 								that.commentList = that.commentList.concat(items);
 								that.commentTotal = result.total || that.commentList.length;
@@ -575,6 +573,8 @@ export default {
 			},
 			sendComment() {
 				if (this.commentSending) return;
+				// 1 秒防连点（PRD v1.1 §5.2）
+				if (this._lastCommentAt && Date.now() - this._lastCommentAt < 1000) return;
 				const content = (this.commentText || '').trim();
 				if (!content) {
 					uni.showToast({ title: '请输入评论内容', icon: 'none' });
@@ -590,6 +590,7 @@ export default {
 					return;
 				}
 				this.commentSending = true;
+				this._lastCommentAt = Date.now();
 				const that = this;
 				const payload = { article_id: aid, content: content };
 				if (this.replyTarget) {
@@ -605,6 +606,8 @@ export default {
 							const result = typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
 							if (result && result.code === 200) {
 								uni.showToast({ title: '评论成功', icon: 'success' });
+								// 埋点：comment_submit（是否回复）
+								behavior.commentSubmit(aid, !!that.replyTarget);
 								that.commentText = '';
 								that.replyTarget = null;
 								that.commentInputFocus = false;
