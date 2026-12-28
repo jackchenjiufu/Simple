@@ -46,6 +46,11 @@
         <span v-if="mBatchMode && activeTab!=='trash'" class="mc-act danger" style="flex:none" @click="mBatchOp('soft_delete')">删除</span>
         <span v-if="mBatchMode" class="mc-act" style="flex:none" @click="mBatchSelAll">{{ mBatchAll ? '取消全选' : '全选' }}</span>
       </div>
+      <!-- 移动端：批量 AI 打标（GLM-4V，单次最多 20 条） -->
+      <div v-if="mBatchMode && activeTab!=='trash'" style="display:flex;gap:8px;margin:-2px 0 10px">
+        <span class="mc-act" style="flex:1;text-align:center;padding:7px 14px;font-size:12px"
+              :class="{ 'is-loading': aiTagging }" @click="batchAiTag([...mBatchIds])">{{ aiTagging ? 'AI 打标中...' : '批量 AI 打标（' + mBatchIds.size + '）' }}</span>
+      </div>
 
       <div class="mc-list">
         <div v-if="loading" class="mc-tip">加载中...</div>
@@ -223,6 +228,7 @@
       <span style="font-size:13px;color:#666;margin-right:10px">已选 {{ selected.length }} 项</span>
       <el-button size="small" type="primary" @click="batchOp('safe')">审核通过</el-button>
       <el-button size="small" type="warning" @click="batchOp('unsafe')">审核驳回</el-button>
+      <el-button v-if="activeTab !== 'trash'" size="small" type="primary" plain :loading="aiTagging" @click="batchAiTag(selected)">批量 AI 打标</el-button>
       <el-button v-if="activeTab==='trash'" size="small" type="success" @click="batchOp('restore')">批量恢复</el-button>
       <el-button v-if="activeTab==='trash'" size="small" type="danger" @click="batchOp('hard_delete')">彻底删除</el-button>
       <el-button v-else size="small" type="danger" @click="batchOp('soft_delete')">移入回收站</el-button>
@@ -521,6 +527,48 @@ const glmModerate = async (row) => {
     }
   } catch (e) { ElMessage.error('GLM 审核失败') }
   glmLoadingId.value = 0
+}
+
+// 批量 AI 打标（GLM-4V）：服务端逐张调用并写回 category/tags，单次最多 20 条防超时
+const aiTagging = ref(false)
+const BATCH_AI_TAG_MAX = 20
+const batchAiTag = async (ids) => {
+  if (aiTagging.value) return
+  const idList = (Array.isArray(ids) ? ids : []).map(Number).filter(n => n > 0)
+  if (!idList.length) { ElMessage.warning('请先选择要打标的内容'); return }
+  if (idList.length > BATCH_AI_TAG_MAX) {
+    ElMessage.warning(`单次最多批量打标 ${BATCH_AI_TAG_MAX} 条，当前已选 ${idList.length} 条，请分批操作`)
+    return
+  }
+  const ok = await askConfirm('批量 AI 打标', `将对选中的 ${idList.length} 条图片调用 GLM-4V 打标并覆盖分类/标签（每张需数秒），确定？`, false)
+  if (!ok) return
+  aiTagging.value = true
+  try {
+    // 批量打标耗时较长，关闭 axios 默认 15s 超时；成功/失败明细在服务端返回
+    const r = await api.post('/admin_content.php', { ids: idList }, { params: { action: 'batch_ai_tag' }, timeout: 0 })
+    const d = r.data && r.data.data
+    if (r.data && r.data.code === 200 && d) {
+      ElMessage.success(r.data.message || `打标完成：成功 ${d.done} 张，失败 ${d.failed} 张`)
+      const fails = (d.results || []).filter(x => !x.ok)
+      if (fails.length) {
+        const text = fails.map(x => `#${x.id}：${x.error || '失败'}`).join('\n')
+        if (isMobile.value) {
+          await askConfirm('部分打标失败', `成功 ${d.done} 张，失败 ${d.failed} 张：\n${text}`, false)
+        } else {
+          ElMessageBox.alert(text, `部分打标失败（成功 ${d.done} / 失败 ${d.failed}）`, { type: 'warning' }).catch(() => {})
+        }
+      }
+      selected.value = []
+      mBatchIds.value = new Set()
+      refresh()
+    } else {
+      ElMessage.error((r.data && r.data.message) || '批量打标失败')
+    }
+  } catch (e) {
+    const msg = e && e.response && e.response.data && e.response.data.message
+    ElMessage.error(msg || '批量打标请求失败（可能超时，请刷新列表确认结果）')
+  }
+  aiTagging.value = false
 }
 
 // 批量操作
