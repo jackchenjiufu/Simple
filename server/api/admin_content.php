@@ -241,11 +241,23 @@ switch ($method) {
                 $autoCategory = '';
                 $autoTags = [];
                 if ($autoTag) {
+                    // tag_glm.php 有入口守卫：被 require 时只加载函数，不会执行 HTTP 分发/输出噪音
                     require_once __DIR__ . '/tag_glm.php';
-                    $res = glmTagImage($imageUrl);
+                    // 传本地文件路径，避免走 HTTP 回环下载
+                    $res = glmTagImage($filePath);
                     if ($res['ok']) {
                         $autoCategory = $res['data']['category'];
                         $autoTags = $res['data']['tags'];
+                        // 自动打标结果写回 content（编辑已有内容时上传替换图，按 content_id 更新）
+                        $tagTargetId = (int)($content_id ?? 0);
+                        if ($tagTargetId > 0 && $autoCategory !== '') {
+                            try {
+                                $tagStmt = $db->prepare("UPDATE content SET category = ?, tags = ?, updated_at = NOW() WHERE id = ?");
+                                $tagStmt->execute(array($autoCategory, json_encode($autoTags, JSON_UNESCAPED_UNICODE), $tagTargetId));
+                                require_once __DIR__ . '/../config/Cache.php';
+                                Cache::forget('recommend:images:*');
+                            } catch (Throwable $e) { /* 写回失败不影响上传 */ }
+                        }
                     }
                 }
 
@@ -296,7 +308,7 @@ switch ($method) {
             $stmt = $db->prepare($query);
             foreach ($p as $k => $v) { $stmt->bindValue($k, $v); }
             if ($stmt->execute()) {
-                // 标签/分类/推荐状态变更后清空推荐结果缓存（与 admin_recommend 写操作保持一致）
+                // 标签/分类/推荐状态变更后清空推荐结果缓存（tags/category 参与推荐算法，与 admin_recommend 写操作保持一致）
                 require_once __DIR__ . '/../config/Cache.php';
                 Cache::forget('recommend:images:*');
                 http_response_code(200);
@@ -358,11 +370,9 @@ switch ($method) {
                 echo json_encode(array("message" => "内容不存在或无图片", "code" => 404));
                 break;
             }
-            // 注意：tag_glm.php include 时会跑 HTTP 分发输出杂音，用输出缓冲吞掉（先 ob_start 再 require）
-            ob_start();
+            // tag_glm.php 有入口守卫：被 require 时只加载函数，不执行 HTTP 分发
             require_once __DIR__ . '/tag_glm.php';
             $res = glmModerateImage($row['image_url']);
-            ob_end_clean();
             if (!$res['ok']) {
                 http_response_code(500);
                 echo json_encode(array("message" => "GLM 审核失败: " . $res['error'], "code" => 500));
@@ -380,6 +390,69 @@ switch ($method) {
             break;
         }
         
+        // 批量 AI 打标（GLM-4V）：服务端循环调用 glmTagImage 并写回 category/tags
+        // 入参 {ids:[...]}，单次最多 20 条（防 PHP/网关超时）；返回成功/失败明细
+        if ($action === 'batch_ai_tag') {
+            @set_time_limit(300); // 批量逐张调 GLM，放宽 PHP 执行时间上限
+            $ids = isset($input['ids']) && is_array($input['ids']) ? $input['ids'] : [];
+            $ids = array_values(array_unique(array_filter(array_map('intval', $ids), function ($v) { return $v > 0; })));
+            if (empty($ids)) {
+                http_response_code(400);
+                echo json_encode(array("message" => "请选择要打标的内容", "code" => 400));
+                break;
+            }
+            if (count($ids) > 20) {
+                http_response_code(400);
+                echo json_encode(array("message" => "单次最多批量打标 20 条，当前已选 " . count($ids) . " 条", "code" => 400));
+                break;
+            }
+            require_once __DIR__ . '/tag_glm.php';
+            $results = array();
+            $okCount = 0;
+            $failCount = 0;
+            $selStmt = $db->prepare("SELECT id, image_url FROM content WHERE id = ?");
+            $updStmt = $db->prepare("UPDATE content SET category = ?, tags = ?, updated_at = NOW() WHERE id = ?");
+            foreach ($ids as $cid) {
+                try {
+                    $selStmt->execute(array($cid));
+                    $row = $selStmt->fetch(PDO::FETCH_ASSOC);
+                    if (!$row || empty($row['image_url'])) {
+                        $failCount++;
+                        $results[] = array('id' => $cid, 'ok' => false, 'error' => '内容不存在或无图片');
+                        continue;
+                    }
+                    $res = glmTagImage($row['image_url']);
+                    if (!$res['ok']) {
+                        $failCount++;
+                        $results[] = array('id' => $cid, 'ok' => false, 'error' => $res['error']);
+                        continue;
+                    }
+                    $d = $res['data'];
+                    $updStmt->execute(array($d['category'], json_encode($d['tags'], JSON_UNESCAPED_UNICODE), $cid));
+                    $okCount++;
+                    $results[] = array('id' => $cid, 'ok' => true, 'category' => $d['category'], 'tags' => $d['tags']);
+                } catch (Throwable $e) {
+                    $failCount++;
+                    $results[] = array('id' => $cid, 'ok' => false, 'error' => '处理失败: ' . $e->getMessage());
+                }
+            }
+            if ($okCount > 0) {
+                require_once __DIR__ . '/../config/Cache.php';
+                Cache::forget('recommend:images:*');
+            }
+            echo json_encode(array(
+                "message" => "批量打标完成：成功 {$okCount} 张，失败 {$failCount} 张",
+                "code" => 200,
+                "data" => array(
+                    "total" => count($ids),
+                    "done" => $okCount,
+                    "failed" => $failCount,
+                    "results" => $results
+                )
+            ), JSON_UNESCAPED_UNICODE);
+            break;
+        }
+
         // 批量操作：ids + op（soft_delete/restore/hard_delete/set_moderation）
         if ($action === 'batch') {
             $ids = isset($input['ids']) ? $input['ids'] : [];

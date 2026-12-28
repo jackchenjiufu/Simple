@@ -294,7 +294,32 @@ try {
             "category" => $category
         )
     ), JSON_UNESCAPED_UNICODE);
-    
+
+    // ════════════════════════════════════════════════════════════
+    // GLM 自动打标（可选开关：.env 配 AI_UPLOAD_AUTOTAG=true，默认关闭）
+    // 必须在响应发出后执行：fastcgi_finish_request() 先把响应 flush 给客户端再继续跑，
+    // 不拉长上传响应时间；非 PHP-FPM 环境没有该函数，直接跳过（交给后台「批量 AI 打标」）。
+    // ════════════════════════════════════════════════════════════
+    if (Config::get('ai.upload_autotag', false)
+        && function_exists('fastcgi_finish_request')
+        && (string)Config::get('ai.glm_api_key', '') !== '') {
+        fastcgi_finish_request();
+        try {
+            require_once __DIR__ . '/tag_glm.php';
+            // 本地文件路径直接打标，避免 HTTP 回环下载
+            $tagRes = glmTagImage($uploadFilePath);
+            if (!empty($tagRes['ok'])) {
+                $td = $tagRes['data'];
+                $tagStmt = $db->prepare("UPDATE content SET category = ?, tags = ? WHERE id = ?");
+                $tagStmt->execute(array($td['category'], json_encode($td['tags'], JSON_UNESCAPED_UNICODE), $imageId));
+                require_once __DIR__ . '/../config/Cache.php';
+                Cache::forget('recommend:images:*');
+            }
+        } catch (Throwable $e) {
+            // 自动打标失败不影响已成功的上传
+        }
+    }
+
 } catch (Exception $e) {
     // 捕获异常
     http_response_code(400);

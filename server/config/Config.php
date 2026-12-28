@@ -101,7 +101,9 @@ class Config {
                 'model' => self::env('AI_MODEL', 'deepseek-chat'),
                 'glm_api_key' => self::env('GLM_API_KEY', ''),
                 'glm_base_url' => self::env('GLM_BASE_URL', 'https://open.bigmodel.cn/api/paas/v4/'),
-                'glm_vision_model' => self::env('GLM_VISION_MODEL', 'glm-4v-flash')
+                'glm_vision_model' => self::env('GLM_VISION_MODEL', 'glm-4v-flash'),
+                // 用户上传图片后异步自动打标（默认关闭，仅 PHP-FPM 下响应发出后执行）
+                'upload_autotag' => self::env('AI_UPLOAD_AUTOTAG', 'false') === 'true'
             ],
             'redis' => [
                 'enabled' => self::env('REDIS_ENABLED', 'true') === 'true',
