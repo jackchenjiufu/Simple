@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  server-node:
+    name: server-node build & test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: server-node
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # server-node 没有提交锁文件（根 .gitignore 忽略了 package-lock.json），
+      # 因此只能用 npm install，且 setup-node 的 cache: npm 依赖锁文件，无法启用。
+      - name: 安装依赖
+        run: npm install --no-audit --no-fund
+      - name: 构建
+        run: npm run build
+      - name: 测试
+        run: npm test
+
+  admin-vue:
+    name: admin-vue build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: admin-vue
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: admin-vue/package-lock.json
+      - name: 安装依赖
+        run: npm ci --no-audit --no-fund
+      - name: 构建
+        run: npm run build
+
+  app-h5:
+    name: app H5 build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # 根 App 同样没有提交锁文件（根 .gitignore 忽略 package-lock.json），用 npm install，
+      # 依赖为 @dcloudio/* 精确锁定的 alpha 版本；H5 构建（scripts/build-app.js h5）本地已验证可过。
+      - name: 安装依赖
+        run: npm install --no-audit --no-fund
+      - name: 构建 H5
+        run: npm run build:h5
