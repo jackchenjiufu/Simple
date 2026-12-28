@@ -10,7 +10,7 @@ DOO App (uni-app)
        └─ nginx 7070 → NestJS 127.0.0.1:3100         ← server-node 的 monitor 模块代理
             └─ 139:127.0.0.1:19097                    ← 盒子反隧道（box-io-tunnel.service）
                  └─ 盒子 127.0.0.1:8096               ← 本目录 io_service.py
-                      └─ Modbus TCP 设备:8234         ← 汇控模块（默认 192.168.0.7）
+                      └─ Modbus TCP 设备:8234         ← 汇控模块（默认 IP 见 io_service.py 的 IO_HOST 默认值）
 ```
 
 为什么绕这一圈：设备在内网、139 在公网、App 在手机。盒子常在线且已有 7 条反隧道，
@@ -22,7 +22,7 @@ App/面板/调试工具都走 HTTP，不会互踢。
 | 项 | 值 |
 |---|---|
 | 协议 | 标准 Modbus TCP，功能码 01/02/03/04/05/06/0F/10 |
-| 默认 IP / 端口 | `192.168.0.7 : 8234`（不是 502） |
+| 默认 IP / 端口 | 端口 `8234`（不是 502）；IP 默认值见 `io_service.py` 的 `IO_HOST` |
 | 模式 | TCP Server，**最多 3 个客户端** |
 | 线圈（0000H~） | 输出开关；写 `FF00`=开、`0000`=关 |
 | 离散输入（0000H~） | 输入状态，只读 |
@@ -33,12 +33,12 @@ App/面板/调试工具都走 HTTP，不会互踢。
 
 ⚠️ 手册里「线圈最多 72 路 / 输入 64 路」是系列上限，4 路型号只有 0000H~0003H 有效。
 
-## 部署（盒子 192.168.2.31）
+## 部署（盒子，地址按实际环境填写）
 
 ```bash
 # 文件
 /opt/io-service/io_service.py
-/etc/systemd/system/io-service.service        # LISTEN_PORT=8096, IO_HOST=192.168.0.7
+/etc/systemd/system/io-service.service        # LISTEN_PORT=8096, IO_HOST=<IO_DEVICE_IP>
 /etc/systemd/system/box-io-tunnel.service     # -R 127.0.0.1:19097:127.0.0.1:8096
 
 systemctl daemon-reload
@@ -64,7 +64,7 @@ POST /doo/server/api/v3/monitor/io/all      {"on":false}
 
 ## 🔴 设备到手后必须做的一步
 
-设备默认 `192.168.0.7`，和家里 `192.168.1.x` / 农场 `192.168.2.x` 都不在同一个网段，**现在必然连不上**（返回 `online:false, error:重连后仍失败: timed out`，这是正常的）。
+设备默认 IP（见 `io_service.py` 的 `IO_HOST` 默认值）和家里 / 农场的内网网段都不在同一个网段，**未调整前必然连不上**（返回 `online:false, error:重连后仍失败: timed out`，这是正常的）。
 
 两条路：
 
@@ -72,7 +72,7 @@ POST /doo/server/api/v3/monitor/io/all      {"on":false}
    `/etc/systemd/system/io-service.service` 里的 `Environment=IO_HOST=...`，`systemctl daemon-reload && restart io-service`。
 2. **给盒子加同段地址**（不改设备）：
    ```bash
-   ip addr add 192.168.0.200/24 dev end0
+   ip addr add <同网段地址>/24 dev end0
    # 持久化到 /etc/network/interfaces 或 armbian netplan
    ```
    盒子只有一个网口 `end0`，加个 alias IP 就能直连设备，但设备就永远孤岛在那个 /24。
