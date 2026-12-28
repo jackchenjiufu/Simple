@@ -124,6 +124,7 @@
     "@dcloudio/uni-mp-xhs": "3.0.0-alpha-5010220260604001",
     "@dcloudio/uni-quickapp-webview": "3.0.0-alpha-5010220260604001",
     "@vue/compiler-sfc": "3.4.21",
+    "dompurify": "^3.5.2",
     "vue": "3.4.21",
     "vue-i18n": "9.1.9",
     "vuex": "4.1.0"

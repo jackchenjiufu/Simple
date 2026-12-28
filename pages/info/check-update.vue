@@ -336,16 +336,30 @@ export default {
 				});
 				if (res.statusCode === 200) {
 					const result = typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
-					if (result && result.code === 200 && result.data && result.data.hasUpdate) {
-						if (result.data.lanBase) this.lanBase = result.data.lanBase;
-						var lanUrl = result.data.downloadUrlLan
-							|| (result.data.hotUpdate && result.data.hotUpdate.downloadUrlLan) || '';
+					var rd = result && result.data;
+					if (result && result.code === 200 && rd && rd.hasUpdate) {
+						// 整包更新（Android APK）
+						if (rd.lanBase) this.lanBase = rd.lanBase;
+						var lanUrl = rd.downloadUrlLan
+							|| (rd.hotUpdate && rd.hotUpdate.downloadUrlLan) || '';
 						this.updateInfo = {
-							latestVersion: result.data.latestVersion,
-							downloadUrl: result.data.downloadUrl,
-							apkDownloadUrl: result.data.apkDownloadUrl || '',
+							latestVersion: rd.latestVersion,
+							downloadUrl: rd.downloadUrl,
+							apkDownloadUrl: rd.apkDownloadUrl || '',
 							downloadUrlLan: lanUrl,
-							description: result.data.description
+							description: rd.description
+						};
+						this.status = 'available';
+					} else if (rd && rd.hotUpdate && rd.hotUpdate.version && rd.hotUpdate.downloadUrl
+						&& compareVersion(rd.hotUpdate.version, wgtVersion || this.currentVersion) > 0) {
+						// 热更新（wgt）：iOS 恒返回 hasUpdate=false，更新在 hotUpdate 里
+						if (rd.lanBase) this.lanBase = rd.lanBase;
+						this.updateInfo = {
+							latestVersion: rd.hotUpdate.version,
+							downloadUrl: rd.hotUpdate.downloadUrl,
+							apkDownloadUrl: rd.apkDownloadUrl || '',
+							downloadUrlLan: rd.hotUpdate.downloadUrlLan || rd.downloadUrlLan || '',
+							description: rd.hotUpdate.description || rd.description || ''
 						};
 						this.status = 'available';
 					} else {

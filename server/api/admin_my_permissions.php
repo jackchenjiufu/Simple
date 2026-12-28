@@ -30,9 +30,11 @@ if (!$user) {
     // 返回真实用户身份（uid/username/nickname），前端以本接口为准，不信任 URL 参数
     $uid = $user['id'];
     $username = $user['username'];
-    $nst = $db->prepare("SELECT nickname FROM users WHERE id = ? LIMIT 1");
+    $nst = $db->prepare("SELECT nickname, auth_token FROM users WHERE id = ? LIMIT 1");
     $nst->execute([$user['id']]);
-    $nickname = ($nn = $nst->fetchColumn()) ? $nn : $username;
+    $urow = $nst->fetch(PDO::FETCH_ASSOC);
+    $nickname = ($urow && $urow['nickname']) ? $urow['nickname'] : $username;
+    $monitorToken = ($user['role'] === 'super_admin' && !empty($urow['auth_token'])) ? $urow['auth_token'] : '';
 }
 $isSuper = ($role === 'super_admin');
 
@@ -46,6 +48,7 @@ echo json_encode(array(
         "is_super" => $isSuper,
         "uid" => $uid,
         "username" => $username,
-        "nickname" => $nickname
+        "nickname" => $nickname,
+        "monitor_token" => $monitorToken ?? ''
     )
 ), JSON_UNESCAPED_UNICODE);

@@ -22,7 +22,7 @@ if (
     !empty($data->password)
 ) {
     // 准备SQL查询语句，根据用户名查询用户信息
-    $query = "SELECT id, username, password, nickname, avatar, background_image,  role FROM users WHERE username = :username LIMIT 0,1";
+    $query = "SELECT id, username, password, nickname, avatar, background_image, role, auth_token FROM users WHERE username = :username LIMIT 0,1";
     // 预处理SQL语句，防止SQL注入
     $stmt = $db->prepare($query);
     // 绑定参数
@@ -51,6 +51,9 @@ if (
         unset($row['password']);
         // 附带后台管理 Token（App 内 web-view 免二次登录使用）
         $row['token'] = getenv('ADMIN_TOKEN') ?: '';
+        // 监控模块（/api/v3/monitor）只认 users.auth_token 且要求 super_admin，给网页后台另发一份
+        $row['monitor_token'] = ($row['role'] === 'super_admin' && !empty($row['auth_token'])) ? $row['auth_token'] : '';
+        unset($row['auth_token']);
 
         // 返回成功响应
         http_response_code(200);

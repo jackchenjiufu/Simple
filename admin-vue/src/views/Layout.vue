@@ -94,7 +94,7 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   Menu, ArrowLeft, User, Picture, PictureFilled, Bell, Reading, ChatDotSquare, Connection,
   Monitor, DataAnalysis, DataLine, DocumentCopy, Setting, Tools, Timer, Odometer, Coin, Star,
-  Expand, Fold, ArrowDown, Refresh, SwitchButton, MagicStick, Present, VideoCamera
+  Expand, Fold, ArrowDown, Refresh, SwitchButton, MagicStick, Present, VideoCamera, Cpu
 } from '@element-plus/icons-vue'
 import api, { getMyPermissions } from '@/api'
 import MobileHome from '@/views/MobileHome.vue'
@@ -163,6 +163,7 @@ const menus = [
   { path: '/logs', title: '系统日志', icon: DocumentCopy, permission: 'manage_logs' },
   { path: '/ai-logs', title: 'AI 审计', icon: MagicStick, permission: 'manage_logs' },
   { path: '/api-monitor', title: '接口监控', icon: Monitor, permission: 'view_stats' },
+  { path: '/system-monitor', title: '系统监控', icon: Cpu, permission: 'view_stats', superOnly: true },
   { path: '/iot', title: 'IOT 管理', icon: Connection, permission: 'view_stats' },
   { path: '/camera', title: '摄像头监控', icon: VideoCamera, permission: 'view_stats' },
   { path: '/permissions', title: '权限管理', icon: Setting, permission: 'manage_permissions' },
@@ -187,7 +188,7 @@ const myPerms = ref(null)
 const visibleMenus = computed(() => {
   if (!myPerms.value) return []
   if (myPerms.value.is_super) return menus
-  return menus.filter(m => !m.permission || myPerms.value.permissions.includes(m.permission))
+  return menus.filter(m => !m.superOnly && (!m.permission || myPerms.value.permissions.includes(m.permission)))
 })
 
 const isDesktop = computed(() => !isMobile.value)

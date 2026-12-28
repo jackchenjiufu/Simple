@@ -70,9 +70,12 @@ try {
     $version = $_POST['version'] ?? '';
     $description = $_POST['description'] ?? '';
     $updateType = $_POST['update_type'] ?? 'wgt';  // wgt=热更新 apk=全量
+    $platform = $_POST['platform'] ?? '';  // apk: ''; wgt: ''(android) / 'ios'
+    $platform = in_array($platform, ['ios', 'android'], true) ? $platform : '';
+    $forceUpdate = (int)($_POST['force_update'] ?? 0) ? 1 : 0;
 
     // 验证版本号格式
-    if (!preg_match('/^\d+\.\d+\.\d+$/', $version)) {
+    if (!preg_match('/^\d+\.\d+(\.\d+){1,2}$/', $version)) {
         // 返回400错误状态码
         http_response_code(400);
         // 返回JSON响应
@@ -87,8 +90,9 @@ try {
     $updateType = in_array($updateType, ['wgt', 'apk']) ? $updateType : 'wgt';
     $versionUnderscore = str_replace('.', '_', $version);
     if ($updateType === 'wgt') {
-        $fileName = 'app_wgt_v' . $versionUnderscore . '.wgt';
+        $fileName = ($platform === 'ios' ? 'app_wgt_ios_v' : 'app_wgt_v') . $versionUnderscore . '.wgt';
     } else {
+        $platform = '';
         $fileName = 'app_v' . $versionUnderscore . '.apk';
     }
     $filePath = $uploadDir . $fileName;
@@ -96,9 +100,9 @@ try {
     // 移动上传的文件
     if (move_uploaded_file($file['tmp_name'], $filePath)) {
         // 插入版本信息到数据库（表结构无 update_type 列，类型由文件名 .wgt/.apk 推断）
-        $query = "INSERT INTO app_versions (version, description, download_url, created_at) VALUES (?, ?, ?, NOW())";
+        $query = "INSERT INTO app_versions (version, description, download_url, created_at, update_type, platform, force_update) VALUES (?, ?, ?, NOW(), ?, ?, ?)";
         $stmt = $db->prepare($query);
-        $stmt->execute([$version, $description, $fileName]);
+        $stmt->execute([$version, $description, $fileName, $updateType, $platform, $forceUpdate]);
 
         // 返回200成功状态码
         http_response_code(200);

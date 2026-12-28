@@ -204,6 +204,7 @@
 
 <script>
 import NavBar from '../../components/modules/nav-bar/nav-bar.vue';
+import DOMPurify from 'dompurify';
 import apiConfig from '../../utils/api.js';
 import config from '../../utils/config.js';
 import reportApi from '../../utils/report-api.js';
@@ -259,8 +260,8 @@ export default {
 		},
 		sanitizedContent() {
 			const hot = this.hotData;
-			if (hot && hot.html) return this.sanitizeHtml(this.enhanceContent(hot.html));
-			return this.enhanceContent(this.sanitizeHtml(this.mdToHtml(this.article.content)));
+			if (hot && hot.html) return this.purifyHtml(this.enhanceContent(hot.html));
+			return this.purifyHtml(this.enhanceContent(this.mdToHtml(this.article.content)));
 		},
 		hotData() {
 			return this.parseHotList(this.article.content);
@@ -341,6 +342,7 @@ export default {
 				this._pendingId = 0;
 				this.articleMissing = false;
 				this.$nextTick(this.bindLinks);
+					this.$nextTick(this.bindImagePreview);
 				if (data.id) {
 					this.reportBehavior('page_view', 0, data.id);
 					this.checkLogin();
@@ -642,6 +644,43 @@ export default {
 				.replace(/javascript\s*:/gi, '')
 				.replace(/data:\s*text\/html/gi, '');
 		},
+		// 正文图片点击看大图（uni.previewImage，H5/App 原生支持，可缩放）
+		bindImagePreview() {
+			try {
+				if (typeof document === 'undefined') return;
+				const root = document.querySelector('#article-body');
+				if (!root || root._imgPreviewBound) return;
+				root._imgPreviewBound = true;
+				root.addEventListener('click', (e) => {
+					let el = e.target;
+					while (el && el !== root && el.tagName !== 'IMG') el = el.parentNode;
+					if (!el || el.tagName !== 'IMG') return;
+					const imgs = Array.prototype.slice.call(root.querySelectorAll('img')).map(x => x.src).filter(Boolean);
+					if (!imgs.length) return;
+					let idx = imgs.indexOf(el.src);
+					if (idx < 0) idx = 0;
+					uni.previewImage({ urls: imgs, current: imgs[idx] });
+				});
+			} catch (err) { /* silent */ }
+		},
+		// 前端 DOMPurify 白名单净化（后端已净化，前端再兜一层）；外链加 rel/target
+		purifyHtml(html) {
+			if (!html) return '';
+			let out = html;
+			try {
+				out = DOMPurify.sanitize(html, {
+					ALLOWED_TAGS: ['p', 'br', 'h1', 'h2', 'h3', 'h4', 'strong', 'em', 'b', 'i', 'u', 's', 'span', 'div', 'a', 'img', 'ul', 'ol', 'li', 'blockquote', 'code', 'pre', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'figure', 'figcaption', 'hr', 'sub', 'sup'],
+					ALLOWED_ATTR: ['src', 'alt', 'href', 'class', 'colspan', 'rowspan', 'target', 'rel', 'loading']
+				});
+			} catch (e) { out = this.sanitizeHtml(html); }
+			out = out.replace(/<a\b([^>]*)>/gi, (m, attrs) => {
+				if (/\brel\s*=/.test(attrs)) attrs = attrs.replace(/\brel\s*=\s*("[^"]*"|'[^']*')/i, 'rel="nofollow noopener"');
+				else attrs += ' rel="nofollow noopener"';
+				if (!/\btarget\s*=/.test(attrs)) attrs += ' target="_blank"';
+				return '<a' + attrs + '>';
+			});
+			return out;
+		},
 		enhanceContent(html) {
 		if (!html) return '';
 		// 去掉空 src 图片（避免 1px 占位）
@@ -724,6 +763,7 @@ export default {
 			this.loadComments(true);
 			this.loadRelated();
 			this.$nextTick(this.bindLinks);
+					this.$nextTick(this.bindImagePreview);
 			this.$nextTick(() => { this.scrollTop = 0; });
 		},
 			// ===== 评论区方法 =====

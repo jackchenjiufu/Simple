@@ -6,6 +6,11 @@
         <h2 style="margin:0;font-size:18px">版本管理</h2>
       </div>
 
+      <div class="mc-tabs mc-platform-tabs">
+        <div class="mc-tab" :class="{ active: platform === 'android' }" @click="platform = 'android'">安卓</div>
+        <div class="mc-tab" :class="{ active: platform === 'ios' }" @click="platform = 'ios'">iOS</div>
+      </div>
+
       <div class="mc-tabs">
         <div v-for="t in tabs" :key="t.value" class="mc-tab"
              :class="{ active: activeTab === t.value }" @click="switchTab(t.value)">
@@ -24,16 +29,19 @@
           <div v-else-if="!mApkList.length" class="mc-tip">暂无版本记录</div>
           <div v-for="row in mApkList" :key="row.id" class="mc-card">
             <div class="mc-card-top">
-              <span class="mc-ver-pill" :class="row.type === 'apk' ? 'pill-apk' : 'pill-wgt'">{{ row.type === 'apk' ? 'APK' : 'WGT' }}</span>
+              <span class="mc-ver-pill" :class="rowType(row) === 'apk' ? 'pill-apk' : 'pill-wgt'">{{ rowType(row) === 'apk' ? 'APK' : 'WGT' }}</span>
               <div class="mc-card-info">
-                <div class="mc-title">v{{ row.version || '--' }}</div>
-                <div class="mc-meta">{{ row.type === 'apk' ? 'APK 全量包' : 'WGT 热更新' }} · {{ row.createTime || row.created_at || '--' }}</div>
+                <div class="mc-title">v{{ row.version || '--' }}
+                  <span class="mc-ver-pill" :class="rowPlatform(row) === 'ios' ? 'pill-ios' : 'pill-android'" style="padding:1px 7px;font-size:11px">{{ rowPlatform(row) === 'ios' ? 'iOS' : '安卓' }}</span>
+                  <span v-if="Number(row.force_update) === 1" class="mc-ver-pill pill-force" style="padding:1px 7px;font-size:11px">强制</span>
+                </div>
+                <div class="mc-meta">{{ rowType(row) === 'apk' ? 'APK 全量包' : 'WGT 热更新' }} · {{ row.createTime || row.created_at || '--' }}</div>
                 <div class="mc-data">{{ row.description || '暂无更新说明' }}</div>
               </div>
             </div>
             <div class="mc-actions">
               <span v-if="row.downloadUrl" class="mc-act ok" @click="handleDownload(row.downloadUrl)">
-                {{ row.type === 'apk' ? '下载 APK' : '下载文件' }}
+                {{ rowType(row) === 'apk' ? '下载 APK' : '下载文件' }}
               </span>
               <span v-if="!row.downloadUrl" class="mc-act" style="background:#f4f4f5;color:#aaa">无文件</span>
               <span class="mc-act danger" @click="deleteApkMobile(row)">删除</span>
@@ -53,12 +61,15 @@
         </div>
         <div class="mc-list">
           <div v-if="loadingWgt" class="mc-tip">加载中...</div>
-          <div v-else-if="!mWgtList.length" class="mc-tip">暂无 WGT 文件</div>
+          <div v-else-if="!mWgtList.length" class="mc-tip">该平台暂无 WGT 文件</div>
           <div v-for="row in mWgtList" :key="row.name" class="mc-card">
             <div class="mc-card-top">
               <span class="mc-ver-pill pill-wgt">WGT</span>
               <div class="mc-card-info">
-                <div class="mc-title" style="font-family:monospace">{{ row.name || '--' }}</div>
+                <div class="mc-title" style="font-family:monospace">
+                  <span class="mc-ver-pill" :class="filePlatform(row.name) === 'ios' ? 'pill-ios' : 'pill-android'" style="padding:1px 7px;font-size:11px">{{ filePlatform(row.name) === 'ios' ? 'iOS' : '安卓' }}</span>
+                  {{ row.name || '--' }}
+                </div>
                 <div class="mc-meta">{{ (row.size_mb ?? 0) }} MB · {{ row.mtime || '--' }}</div>
               </div>
             </div>
@@ -82,16 +93,28 @@
           </div>
           <div class="mc-sheet-scroll">
             <div class="mc-form-row">
+              <label>平台 *</label>
+              <el-radio-group v-model="apkForm.platform">
+                <el-radio value="android">安卓</el-radio>
+                <el-radio value="ios">iOS</el-radio>
+              </el-radio-group>
+              <div v-if="apkForm.platform==='ios'" style="font-size:12px;color:#e6a23c;line-height:1.5">iOS 只支持 WGT 热更新；iOS 整包 ipa 走 downloads/doo_ios_*.ipa，不在版本列表里。</div>
+            </div>
+            <div class="mc-form-row">
               <label>版本号 *</label>
-              <input v-model="apkForm.version" placeholder="例如 2.5.0" />
-              <div style="font-size:12px;color:#999">格式：X.X.X</div>
+              <input v-model="apkForm.version" placeholder="例如 2.9.6 或 2.9.6.2106" />
+              <div style="font-size:12px;color:#999">格式：X.X.X 或 X.X.X.X</div>
             </div>
             <div class="mc-form-row">
               <label>更新类型 *</label>
               <el-radio-group v-model="apkForm.update_type">
                 <el-radio value="wgt">WGT 热更新（静默安装，用户无感）</el-radio>
-                <el-radio value="apk">APK 全量包（系统安装器弹窗，适合大版本）</el-radio>
+                <el-radio value="apk" :disabled="apkForm.platform==='ios'">APK 全量包（仅安卓；系统安装器弹窗）</el-radio>
               </el-radio-group>
+            </div>
+            <div class="mc-form-row">
+              <label>强制更新</label>
+              <el-switch v-model="apkForm.force_update" />
             </div>
             <div class="mc-form-row">
               <label>更新说明</label>
@@ -101,7 +124,7 @@
               <label>{{ apkForm.update_type==='apk' ? 'APK 文件' : 'WGT 文件' }} *</label>
               <input ref="apkFileInput" type="file" :accept="apkForm.update_type==='apk'?'.apk':'.wgt'" @change="e => apkFile = e.target.files[0]" />
               <div style="font-size:12px;color:#999">
-                {{ apkForm.update_type==='apk' ? '上传 APK 文件到 downloads/' : '文件名建议：app_wgt_v'+(apkForm.version||'').replace(/\./g,'_')+'.wgt' }}
+                {{ apkForm.update_type==='apk' ? '上传 APK 文件到 downloads/' : '服务端自动命名：' + (apkForm.platform==='ios' ? 'app_wgt_ios_v' : 'app_wgt_v') + (apkForm.version||'').replace(/\./g,'_') + '.wgt' }}
               </div>
             </div>
           </div>
@@ -156,29 +179,46 @@
         <h2 style="margin:0">版本管理</h2>
       </div>
 
-      <el-tabs v-model="activeTab" style="margin-top:12px">
+      <div class="platform-row">
+        <span class="platform-label">平台</span>
+        <el-radio-group v-model="platform" size="small">
+          <el-radio-button value="android">安卓</el-radio-button>
+          <el-radio-button value="ios">iOS</el-radio-button>
+        </el-radio-group>
+        <span class="platform-tip">安卓：APK 全量 + 安卓 WGT；iOS：仅 iOS WGT（整包 ipa 走 downloads/，不在版本列表）</span>
+      </div>
+
+      <el-tabs v-model="activeTab" style="margin-top:8px">
         <!-- ==================== APK 版本 ==================== -->
         <el-tab-pane label="APK 版本" name="apk">
           <div class="header-row" style="margin-bottom:12px">
-            <span style="color:#909399;font-size:13px">全量包更新</span>
+            <span style="color:#909399;font-size:13px">版本记录（APK 全量 + WGT 热更新） · 当前：{{ platform === 'ios' ? 'iOS' : '安卓' }}</span>
             <el-button type="primary" size="small" @click="showApkUpload=true">上传新版本</el-button>
           </div>
-          <el-table :data="apkList" stripe v-loading="loadingApk" empty-text="暂无版本记录">
+          <el-table :data="apkRows" stripe v-loading="loadingApk" :empty-text="platform === 'ios' ? 'iOS 暂无 WGT 热更新记录' : '安卓暂无版本记录'">
             <el-table-column prop="id" label="ID" width="60" />
-            <el-table-column label="版本号" width="100">
+            <el-table-column label="版本号" width="110">
               <template #default="{row}"><el-tag>v{{ row.version }}</el-tag></template>
             </el-table-column>
-            <el-table-column prop="description" label="更新说明" min-width="260" show-overflow-tooltip />
-            <el-table-column label="类型" width="100">
+            <el-table-column label="平台" width="80">
               <template #default="{row}">
-                <el-tag :type="row.type==='apk'?'danger':'success'" size="small">
-                  {{ row.type==='apk' ? 'APK 全量' : 'WGT 热更新' }}
+                <el-tag :type="rowPlatform(row)==='ios'?'warning':'primary'" size="small" effect="plain">
+                  {{ rowPlatform(row)==='ios' ? 'iOS' : '安卓' }}
                 </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="description" label="更新说明" min-width="240" show-overflow-tooltip />
+            <el-table-column label="类型" width="140">
+              <template #default="{row}">
+                <el-tag :type="rowType(row)==='apk'?'danger':'success'" size="small">
+                  {{ rowType(row)==='apk' ? 'APK 全量' : 'WGT 热更新' }}
+                </el-tag>
+                <el-tag v-if="Number(row.force_update)===1" type="warning" size="small" style="margin-left:4px">强制</el-tag>
               </template>
             </el-table-column>
             <el-table-column label="下载" width="180">
               <template #default="{row}">
-                <el-button v-if="row.downloadUrl" size="small" link type="primary" @click="handleDownload(row.downloadUrl)">{{ row.type==='apk'?'下载 APK':'下载文件' }}</el-button>
+                <el-button v-if="row.downloadUrl" size="small" link type="primary" @click="handleDownload(row.downloadUrl)">{{ rowType(row)==='apk'?'下载 APK':'下载文件' }}</el-button>
                 <span v-else style="color:#999">无文件</span>
               </template>
             </el-table-column>
@@ -194,10 +234,19 @@
 
           <!-- APK 上传弹窗 -->
           <el-dialog v-model="showApkUpload" title="发布新版本" width="460px">
-            <el-form :model="apkForm" label-width="80px">
+            <el-form :model="apkForm" label-width="84px">
+              <el-form-item label="平台" required>
+                <el-radio-group v-model="apkForm.platform">
+                  <el-radio value="android">安卓</el-radio>
+                  <el-radio value="ios">iOS</el-radio>
+                </el-radio-group>
+                <div v-if="apkForm.platform==='ios'" style="font-size:12px;color:#e6a23c;margin-top:4px;line-height:1.5">
+                  iOS 只支持 WGT 热更新；iOS 整包 ipa 走 downloads/doo_ios_*.ipa，不在 app_versions 里。
+                </div>
+              </el-form-item>
               <el-form-item label="版本号" required>
-                <el-input v-model="apkForm.version" placeholder="例如 2.5.0" />
-                <div style="font-size:12px;color:#999;margin-top:4px">格式：X.X.X</div>
+                <el-input v-model="apkForm.version" placeholder="例如 2.9.6 或 2.9.6.2106" />
+                <div style="font-size:12px;color:#999;margin-top:4px">格式：X.X.X 或 X.X.X.X（WGT 热更新可带第 4 段）</div>
               </el-form-item>
               <el-form-item label="更新类型" required>
                 <el-radio-group v-model="apkForm.update_type">
@@ -206,19 +255,23 @@
                     <span style="font-size:12px;color:#909399;margin-left:4px">静默安装，用户无感</span>
                   </el-radio>
                   <div style="margin-top:8px" />
-                  <el-radio value="apk">
+                  <el-radio value="apk" :disabled="apkForm.platform==='ios'">
                     <span style="font-weight:500">APK 全量包</span>
-                    <span style="font-size:12px;color:#909399;margin-left:4px">系统安装器弹窗，适合大版本</span>
+                    <span style="font-size:12px;color:#909399;margin-left:4px">{{ apkForm.platform==='ios' ? 'iOS 不可用' : '系统安装器弹窗，适合大版本' }}</span>
                   </el-radio>
                 </el-radio-group>
+              </el-form-item>
+              <el-form-item label="强制更新">
+                <el-switch v-model="apkForm.force_update" />
+                <span style="font-size:12px;color:#909399;margin-left:8px">开启后用户必须升级到该版本</span>
               </el-form-item>
               <el-form-item label="更新说明">
                 <el-input v-model="apkForm.description" type="textarea" :rows="4" placeholder="请输入更新内容" />
               </el-form-item>
-              <el-form-item :label="apkForm.update_type==='apk'?'APK 文件':'WGT 文件'">
+              <el-form-item :label="apkForm.update_type==='apk'?'APK 文件':'WGT 文件'" required>
                 <input ref="apkFileInput" type="file" :accept="apkForm.update_type==='apk'?'.apk':'.wgt'" @change="e => apkFile = e.target.files[0]" />
                 <div style="font-size:12px;color:#999;margin-top:4px">
-                  {{ apkForm.update_type==='apk' ? '上传 APK 文件到 downloads/' : '上传对应文件，文件名建议：app_wgt_v'+apkForm.version.replace(/\./g,'_')+'.wgt' }}
+                  {{ apkForm.update_type==='apk' ? '上传 APK 文件到 downloads/（安卓，文件名 app_v<版本>.apk）' : '文件名由服务端自动生成：' + (apkForm.platform==='ios' ? 'app_wgt_ios_v' : 'app_wgt_v') + (apkForm.version || '').replace(/\./g, '_') + '.wgt' }}
                 </div>
               </el-form-item>
             </el-form>
@@ -232,7 +285,7 @@
         <!-- ==================== WGT 热更新 ==================== -->
         <el-tab-pane label="WGT 热更新" name="wgt">
           <div class="header-row" style="margin-bottom:12px">
-            <span style="color:#909399;font-size:13px">热更新包（.wgt），App 启动时自动检测下载 → 静默安装 → 重启生效（App.vue 已实现）</span>
+            <span style="color:#909399;font-size:13px">热更新包（.wgt），App 启动时自动检测下载 → 静默安装 → 重启生效（App.vue 已实现） · 当前：{{ platform === 'ios' ? 'iOS' : '安卓' }}</span>
             <el-button type="primary" size="small" @click="showWgtUpload=true">上传 WGT</el-button>
           </div>
           <div v-if="wgtStats" style="display:flex;gap:12px;margin-bottom:12px;flex-wrap:wrap">
@@ -277,10 +330,11 @@
               <div v-if="rec.status === 'fail' && rec.message" style="color:#dc2626;margin-top:2px;font-family:monospace;font-size:11px;word-break:break-all">原因: {{ rec.message }}</div>
             </div>
           </div>
-          <el-table :data="wgtList" stripe v-loading="loadingWgt" empty-text="暂无 WGT 文件">
+          <el-table :data="wgtRows" stripe v-loading="loadingWgt" :empty-text="platform === 'ios' ? '暂无 iOS WGT 文件' : '暂无安卓 WGT 文件'">
             <el-table-column prop="name" label="文件名" min-width="300">
               <template #default="{row}">
                 <el-tag type="success" size="small">WGT</el-tag>
+                <el-tag :type="filePlatform(row.name)==='ios'?'warning':'primary'" size="small" effect="plain" style="margin-left:6px">{{ filePlatform(row.name)==='ios'?'iOS':'安卓' }}</el-tag>
                 <span style="margin-left:8px;font-family:monospace;font-size:13px">{{ row.name }}</span>
               </template>
             </el-table-column>
@@ -309,7 +363,7 @@
                 <input ref="wgtFileInput" type="file" accept=".wgt" @change="e => wgtFile = e.target.files[0]" />
               </el-form-item>
               <el-form-item label="文件名约定">
-                <span style="font-size:12px;color:#999">推荐命名：<code>app_wgt_v2_5_0.wgt</code>（版本号用下划线）</span>
+                <span style="font-size:12px;color:#999">安卓：<code>app_wgt_v2_9_6_2106.wgt</code>；iOS：<code>app_wgt_ios_v2_9_6_2106.wgt</code>（列表按文件名是否含 <code>_ios_</code> 区分平台；发布到下发表里请用「APK 版本 → 上传新版本」选 WGT + 平台）</span>
               </el-form-item>
             </el-form>
             <template #footer>
@@ -324,7 +378,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import api from '@/api'
 import { useMobile } from '@/composables/useMobile'
 
@@ -340,7 +394,7 @@ const mobilePageSize = 12
 // ---- APK 相关 ----
 const apkList = ref([]), loadingApk = ref(true)
 const showApkUpload = ref(false), uploadingApk = ref(false)
-const apkForm = ref({ version: '', description: '', update_type: 'wgt' })
+const apkForm = ref({ version: '', description: '', update_type: 'wgt', platform: 'android', force_update: false })
 const apkFile = ref(null)
 const apkFileInput = ref(null)
 
@@ -357,11 +411,25 @@ const mWgtList = ref([])
 const apkPage = ref(1)
 const wgtPage = ref(1)
 
-const hasMoreApk = computed(() => mApkList.value.length < apkList.value.length)
-const hasMoreWgt = computed(() => mWgtList.value.length < wgtList.value.length)
+// ---- 平台区分（安卓 / iOS） ----
+// 安卓 = update_type=apk 或 (wgt 且 platform 为空/非 ios)；iOS = wgt 且 platform=ios
+const platform = ref('android')
+const rowType = (row) => (row && (row.update_type || row.type)) || 'apk'
+const rowPlatform = (row) => (rowType(row) !== 'apk' && row && row.platform === 'ios') ? 'ios' : 'android'
+const filePlatform = (name) => (/_ios_/i.test(String(name || '')) ? 'ios' : 'android')
+const apkRows = computed(() => (apkList.value || []).filter(r => rowPlatform(r) === platform.value))
+const wgtRows = computed(() => (wgtList.value || []).filter(r => filePlatform(r.name) === platform.value))
 
-const sliceApk = () => { apkPage.value = 1; mApkList.value = apkList.value.slice(0, mobilePageSize) }
-const sliceWgt = () => { wgtPage.value = 1; mWgtList.value = wgtList.value.slice(0, mobilePageSize) }
+const hasMoreApk = computed(() => mApkList.value.length < apkRows.value.length)
+const hasMoreWgt = computed(() => mWgtList.value.length < wgtRows.value.length)
+
+const sliceApk = () => { apkPage.value = 1; mApkList.value = apkRows.value.slice(0, mobilePageSize) }
+const sliceWgt = () => { wgtPage.value = 1; mWgtList.value = wgtRows.value.slice(0, mobilePageSize) }
+
+watch(platform, () => { sliceApk(); sliceWgt() })
+watch(() => apkForm.value.platform, (p) => {
+  if (p === 'ios' && apkForm.value.update_type === 'apk') apkForm.value.update_type = 'wgt'
+})
 
 const switchTab = (t) => {
   activeTab.value = t
@@ -376,13 +444,13 @@ const loadMore = async () => {
     if (!hasMoreApk.value) return
     mLoadingMore.value = true
     apkPage.value += 1
-    mApkList.value = mApkList.value.concat(apkList.value.slice((apkPage.value - 1) * mobilePageSize, apkPage.value * mobilePageSize))
+    mApkList.value = mApkList.value.concat(apkRows.value.slice((apkPage.value - 1) * mobilePageSize, apkPage.value * mobilePageSize))
     mLoadingMore.value = false
   } else {
     if (!hasMoreWgt.value) return
     mLoadingMore.value = true
     wgtPage.value += 1
-    mWgtList.value = mWgtList.value.concat(wgtList.value.slice((wgtPage.value - 1) * mobilePageSize, wgtPage.value * mobilePageSize))
+    mWgtList.value = mWgtList.value.concat(wgtRows.value.slice((wgtPage.value - 1) * mobilePageSize, wgtPage.value * mobilePageSize))
     mLoadingMore.value = false
   }
 }
@@ -406,20 +474,26 @@ const loadApk = async () => {
 }
 
 const uploadApk = async () => {
-  if (!apkForm.value.version) { ElMessage.warning('请输入版本号'); return }
-  if (!apkFile.value) { ElMessage.warning(apkForm.value.update_type === 'apk' ? '请选择 APK 文件' : '请选择 WGT 文件'); return }
+  const f = apkForm.value
+  const version = String(f.version || '').trim()
+  if (!version) { ElMessage.warning('请输入版本号'); return }
+  if (!/^\d+(\.\d+){2,3}$/.test(version)) { ElMessage.warning('版本号格式应为 X.X.X 或 X.X.X.X'); return }
+  const updType = f.platform === 'ios' ? 'wgt' : f.update_type
+  if (!apkFile.value) { ElMessage.warning(updType === 'apk' ? '请选择 APK 文件' : '请选择 WGT 文件'); return }
   uploadingApk.value = true
   try {
     const fd = new FormData()
-    fd.append('version', apkForm.value.version)
-    fd.append('description', apkForm.value.description)
-    fd.append('update_type', apkForm.value.update_type)
+    fd.append('version', version)
+    fd.append('description', f.description)
+    fd.append('update_type', updType)
+    fd.append('platform', f.platform === 'ios' ? 'ios' : '')
+    fd.append('force_update', f.force_update ? '1' : '0')
     fd.append('apk_file', apkFile.value)
     const r = await api.post('/upload_version.php', fd, { headers: { 'Content-Type': 'multipart/form-data' } })
     if (r.data.code === 200) {
       ElMessage.success('上传成功')
       showApkUpload.value = false
-      apkForm.value = { version: '', description: '', update_type: 'wgt' }
+      apkForm.value = { version: '', description: '', update_type: 'wgt', platform: 'android', force_update: false }
       apkFile.value = null
       loadApk()
     } else { ElMessage.error(r.data.message || '上传失败') }
@@ -523,6 +597,13 @@ const handleDownload = (url) => window.open(url, '_blank')
 }
 .pill-apk { background: #fdeef0; color: #ef4444; }
 .pill-wgt { background: #eef4ff; color: #2f6bf0; }
+.pill-android { background: #e8f7ef; color: #16a34a; }
+.pill-ios { background: #fff3e8; color: #d97706; }
+.pill-force { background: #fef3c7; color: #b45309; }
+/* 桌面端平台切换行 */
+.platform-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.platform-label { font-size: 13px; color: #606266; }
+.platform-tip { font-size: 12px; color: #909399; }
 /* 移动端底部弹层：内容超高时内部滚动 */
 .mc-sheet-scroll { max-height: 62vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
 /* 移动端确认文案 */

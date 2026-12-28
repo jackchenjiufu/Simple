@@ -90,6 +90,7 @@
 
 <script>
 import apiConfig from '../../utils/api.js';
+import DOMPurify from 'dompurify';
 
 export default {
 	data() {
@@ -137,14 +138,20 @@ export default {
 			h = String(h)
 				.replace(/<script[\s\S]*?<\/script>/gi, '')
 				.replace(/<style[\s\S]*?<\/style>/gi, '')
-				.replace(/<iframe[\s\S]*?<\/iframe>/gi, '')
-				.replace(/<object[\s\S]*?<\/object>/gi, '')
-				.replace(/<embed[^>]*>/gi, '')
-				.replace(/<form[\s\S]*?<\/form>/gi, '')
-				.replace(/\son\w+\s*=\s*"[^"]*"/gi, '')
-				.replace(/\son\w+\s*=\s*'[^']*'/gi, '')
-				.replace(/javascript\s*:/gi, '')
-				.replace(/<img /gi, '<img class="hi-img" loading="lazy" ');
+				.replace(/<iframe[\s\S]*?<\/iframe>/gi, '');
+			try {
+				h = DOMPurify.sanitize(h, {
+					ALLOWED_TAGS: ['p', 'br', 'h1', 'h2', 'h3', 'h4', 'strong', 'em', 'b', 'i', 'u', 's', 'span', 'div', 'a', 'img', 'ul', 'ol', 'li', 'blockquote', 'code', 'pre', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'figure', 'figcaption', 'hr', 'sub', 'sup'],
+					ALLOWED_ATTR: ['src', 'alt', 'href', 'class', 'colspan', 'rowspan', 'target', 'rel', 'loading']
+				});
+			} catch (e) { /* keep regex-cleaned */ }
+			h = h.replace(/<img /gi, '<img class="hi-img" loading="lazy" ');
+			h = h.replace(/<a\b([^>]*)>/gi, (m, attrs) => {
+				if (/\brel\s*=/.test(attrs)) attrs = attrs.replace(/\brel\s*=\s*("[^"]*"|'[^']*')/i, 'rel="nofollow noopener"');
+				else attrs += ' rel="nofollow noopener"';
+				if (!/\btarget\s*=/.test(attrs)) attrs += ' target="_blank"';
+				return '<a' + attrs + '>';
+			});
 			return h;
 		},
 		others() {
@@ -161,7 +168,30 @@ export default {
 		this.loadList();
 		this.loadItem();
 	},
+	watch: {
+		safeContent() {
+			this.$nextTick(this.bindImagePreview);
+		}
+	},
 	methods: {
+		bindImagePreview() {
+			try {
+				if (typeof document === 'undefined') return;
+				const root = document.querySelector('.hi-html');
+				if (!root || root._imgPreviewBound) return;
+				root._imgPreviewBound = true;
+				root.addEventListener('click', (e) => {
+					let el = e.target;
+					while (el && el !== root && el.tagName !== 'IMG') el = el.parentNode;
+					if (!el || el.tagName !== 'IMG') return;
+					const imgs = Array.prototype.slice.call(root.querySelectorAll('img')).map(x => x.src).filter(Boolean);
+					if (!imgs.length) return;
+					let idx = imgs.indexOf(el.src);
+					if (idx < 0) idx = 0;
+					uni.previewImage({ urls: imgs, current: imgs[idx] });
+				});
+			} catch (err) { /* silent */ }
+		},
 		goBack() {
 			const pages = getCurrentPages();
 			if (pages && pages.length > 1) uni.navigateBack({ delta: 1 });

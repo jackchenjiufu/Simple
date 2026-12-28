@@ -33,6 +33,7 @@ const routes = [
       { path: 'logs', component: () => import('@/views/Logs.vue') },
       { path: 'ai-logs', component: () => import('@/views/AiLogs.vue') },
       { path: 'api-monitor', component: () => import('@/views/ApiMonitor.vue') },
+      { path: 'system-monitor', component: () => import('@/views/SystemMonitor.vue') },
       { path: 'iot', component: () => import('@/views/IotManage.vue') },
       { path: 'camera', component: () => import('@/views/CameraMonitor.vue') },
       { path: 'permissions', component: () => import('@/views/Permissions.vue') },
@@ -74,6 +75,9 @@ router.beforeEach(async (to, from, next) => {
         const realName = d.nickname || d.username || to.query.admin_name || '管理员'
         const realRole = d.role || 'admin'
         if (realUid) localStorage.setItem('admin_uid', String(realUid))
+        // 系统监控接口要 super_admin 的 auth_token（App web-view 免登录进入时也要带上）
+        if (d.monitor_token) localStorage.setItem('monitor_token', d.monitor_token)
+        else localStorage.removeItem('monitor_token')
         localStorage.setItem('adminInfo', JSON.stringify({ username: realName, nickname: realName, role: realRole, token_login: true }))
         // 保留 mobile=1 参数（App web-view 嵌入时免二次登录跳转后仍进入移动模式）
         next({ path: '/', query: to.query.mobile === '1' ? { mobile: '1' } : undefined, replace: true })

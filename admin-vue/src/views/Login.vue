@@ -89,6 +89,9 @@ const handleLogin = async () => {
       localStorage.setItem('adminInfo', JSON.stringify(res.data.data))
       if (res.data.data.id) localStorage.setItem('admin_uid', res.data.data.id)
       if (res.data.data.token) localStorage.setItem('admin_token', res.data.data.token)
+      // 系统监控接口（/api/v3/monitor）要用户自己的 auth_token（仅 super_admin 有）
+      if (res.data.data.monitor_token) localStorage.setItem('monitor_token', res.data.data.monitor_token)
+      else localStorage.removeItem('monitor_token')
       ElMessage.success('登录成功')
       router.push('/')
     } else {

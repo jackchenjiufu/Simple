@@ -44,7 +44,13 @@ function getAuthUser($db) {
         // 安全：经 admin_uid 参数识别用户且带用户级 auth_token 时，
         // 必须校验 token 与 uid 属于同一用户，防止用他人 uid 冒充高权限账号。
         // （session 模式 / 全局 admin_token 不受此限制）
-        $isUserToken = strlen($adminToken) >= 32 && ctype_xdigit($adminToken);
+        // 全局管理 token 不是用户级 auth_token：不要拿它做 uid 强匹配，否则 App web-view 以 admin_token 进来会退化成 admin 角色
+        $globalToken = getenv('ADMIN_TOKEN') ?: '';
+        if ($globalToken !== '' && hash_equals($globalToken, $adminToken)) {
+            $isUserToken = false;
+        } else {
+            $isUserToken = strlen($adminToken) >= 32 && ctype_xdigit($adminToken);
+        }
         if (!$viaSession && $isUserToken) {
             $stmt = $db->prepare("SELECT id FROM users WHERE id = ? AND auth_token = ? UNION ALL SELECT user_id AS id FROM user_tokens WHERE user_id = ? AND token = ? LIMIT 1");
             $stmt->execute([$uid, $adminToken, $uid, $adminToken]);

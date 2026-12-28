@@ -13,7 +13,7 @@ try {
     $db = $database->getConnection();
 
     // 准备SQL查询语句，查询所有版本，按ID降序排列
-    $query = "SELECT id, version, description, download_url, created_at FROM app_versions WHERE update_type='apk' ORDER BY id DESC";
+    $query = "SELECT id, version, description, download_url, created_at, update_type, platform, force_update FROM app_versions ORDER BY id DESC";
     // 预处理SQL语句
     $stmt = $db->prepare($query);
     // 执行查询
@@ -26,6 +26,9 @@ try {
         $item['createTime'] = date('Y-m-d H:i', strtotime($item['created_at']));
         // 兼容前端 v.type 字段：按扩展名推断类型
         $item['type'] = (strpos($item['download_url'], '.wgt') !== false) ? 'wgt' : 'apk';
+        $item['platform'] = $item['platform'] ?? '';
+        $item['update_type'] = $item['update_type'] ?? $item['type'];
+        $item['force_update'] = (int)($item['force_update'] ?? 0);
         // 兼容前端 v.file_size 字段（表中无该列时显示空）
         $item['file_size'] = $item['file_size'] ?? '';
         
