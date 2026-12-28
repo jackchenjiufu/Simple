@@ -158,6 +158,10 @@ try {
     if ($hotUpdate) {
         $hotVer = $hotUpdate["version"] ?? "";
         if ($clientPlatform === "ios") {
+            // iOS 4-Tab 壳从 2.9.6 起；2.9.4 老壳不能吃新 wgt（底栏 5 Tab 会错位），先装 ipa
+            if (version_compare($apkVersionForCheck, "2.9.6", "<")) {
+                $hotUpdate = null;
+            }
             $baseWgt = $clientWgtVersion !== "" ? $clientWgtVersion : $apkVersionForCheck;
             if ($hotVer === "" || version_compare($hotVer, $baseWgt, "<=")) {
                 $hotUpdate = null;

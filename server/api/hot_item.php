@@ -40,6 +40,14 @@ function abs_url($rel) {
     return $protocol . '://' . $host . $rel;
 }
 
+/** 正文 HTML 里的站内相对图片路径 → 绝对 URL（v1.0.7 content） */
+function abs_content($html) {
+    if ($html === null || $html === '') return '';
+    return preg_replace_callback('/\bsrc="(\/doo\/server\/uploads\/[^"]+)"/i', function ($m) {
+        return 'src="' . abs_url($m[1]) . '"';
+    }, $html);
+}
+
 try {
     $pdo = (new Database())->getConnection();
 } catch (Exception $e) {
@@ -65,7 +73,7 @@ if ($hasItemNo) {
 
 try {
     if ($hasItemNo) {
-        $st = $pdo->prepare("SELECT article_id, item_no, source, title, summary, image_url, source_url, fetched_at
+        $st = $pdo->prepare("SELECT article_id, item_no, source, title, summary, content, image_url, source_url, fetched_at
                              FROM hot_item_details WHERE article_id = ? AND item_no = ? LIMIT 1");
         $st->execute([$articleId, $itemNo]);
         $row = $st->fetch(PDO::FETCH_ASSOC);
@@ -79,6 +87,7 @@ try {
                 'source' => $row['source'],
                 'title' => $row['title'],
                 'summary' => $row['summary'],
+                'content' => abs_content($row['content'] ?? ''),
                 'image_url' => abs_url($row['image_url']),
                 'source_url' => $row['source_url'],
                 'fetched_at' => $row['fetched_at'],
@@ -87,7 +96,7 @@ try {
         exit();
     }
 
-    $st = $pdo->prepare("SELECT article_id, item_no, source, title, summary, image_url, source_url, fetched_at
+    $st = $pdo->prepare("SELECT article_id, item_no, source, title, summary, content, image_url, source_url, fetched_at
                          FROM hot_item_details WHERE article_id = ? ORDER BY item_no ASC");
     $st->execute([$articleId]);
     $rows = $st->fetchAll(PDO::FETCH_ASSOC);
@@ -103,6 +112,7 @@ try {
             'item_no' => (int)$row['item_no'],
             'title' => $row['title'],
             'summary' => $row['summary'],
+            'content' => abs_content($row['content'] ?? ''),
             'image_url' => abs_url($row['image_url']),
             'source_url' => $row['source_url'],
         ];

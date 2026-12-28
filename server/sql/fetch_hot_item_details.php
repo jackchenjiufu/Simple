@@ -174,6 +174,101 @@ function fetch_og_images(array $urls, $ua = UA_PC, $timeout = 20, $concurrency =
     return $out;
 }
 
+function load_readability() {
+    static $loaded = null;
+    if ($loaded !== null) return $loaded;
+    $p = __DIR__ . '/../lib/readability/vendor/autoload.php';
+    if (is_file($p)) { require_once $p; $loaded = class_exists('fivefilters\\Readability\\Readability'); }
+    else { $loaded = false; }
+    return $loaded;
+}
+
+function resolve_url($src, $base) {
+    $src = trim(html_entity_decode((string)$src, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    if ($src === '' || stripos($src, 'data:') === 0) return '';
+    if (strpos($src, '//') === 0) return (strpos($base, 'https://') === 0 ? 'https:' : 'http:') . $src;
+    if (preg_match('#^https?://#i', $src)) return $src;
+    $p = parse_url($base);
+    if (!$p || empty($p['scheme']) || empty($p['host'])) return '';
+    $root = $p['scheme'] . '://' . $p['host'] . (isset($p['port']) ? ':' . $p['port'] : '');
+    if ($src[0] === '/') return $root . $src;
+    $dir = preg_replace('#/[^/]*$#', '/', $p['path'] ?? '/');
+    return $root . $dir . $src;
+}
+
+/** 正文 HTML 白名单净化 + 图片转存（最多 6 张），返回净化后的 HTML */
+function sanitize_content($html, $base, $articleId, $saveDir, $dry) {
+    if (trim((string)$html) === '') return '';
+    $doc = new DOMDocument();
+    $prev = libxml_use_internal_errors(true);
+    $doc->loadHTML('<!DOCTYPE html><html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"></head><body><div id="rw-root">' . $html . '</div></body></html>', LIBXML_NOERROR | LIBXML_NOWARNING);
+    libxml_clear_errors(); libxml_use_internal_errors($prev);
+    $xp = new DOMXPath($doc);
+    foreach ($xp->query('//script|//style|//iframe|//noscript|//form|//input|//button|//svg|//canvas|//video|//audio|//object|//embed') as $n) {
+        if ($n->parentNode) $n->parentNode->removeChild($n);
+    }
+    $allow = ['p','br','h1','h2','h3','h4','ul','ol','li','strong','b','em','i','blockquote','a','img','figure','figcaption','table','thead','tbody','tr','td','th','code','pre','hr','span','div','section'];
+    $nodes = [];
+    foreach ($xp->query('//div[@id="rw-root"]//*') as $n) { $nodes[] = $n; }
+    foreach ($nodes as $n) {
+        if (!$n->parentNode) continue;
+        $tag = strtolower($n->nodeName);
+        if (!in_array($tag, $allow, true)) {
+            while ($n->firstChild) { $n->parentNode->insertBefore($n->firstChild, $n); }
+            $n->parentNode->removeChild($n);
+            continue;
+        }
+        $attrs = [];
+        foreach ($n->attributes as $a) { $attrs[] = $a->nodeName; }
+        foreach ($attrs as $an) {
+            $anl = strtolower($an);
+            $keep = ($tag === 'img' && in_array($anl, ['src', 'alt'], true)) || ($tag === 'a' && in_array($anl, ['href'], true));
+            if (!$keep) $n->removeAttribute($an);
+        }
+        if ($tag === 'a') {
+            $href = $n->getAttribute('href');
+            if ($href === '' || !preg_match('#^https?://#i', $href)) { $n->removeAttribute('href'); }
+            else { $n->setAttribute('rel', 'nofollow noopener'); $n->setAttribute('target', '_blank'); }
+        }
+    }
+    $imgs = [];
+    foreach ($xp->query('//div[@id="rw-root"]//img') as $im) { $imgs[] = $im; }
+    $imgIdx = 0;
+    foreach ($imgs as $im) {
+        if (!$im->parentNode) continue;
+        if ($imgIdx >= 6) { $im->parentNode->removeChild($im); continue; }
+        $src = resolve_url($im->getAttribute('src'), $base);
+        if ($src === '') { $im->parentNode->removeChild($im); continue; }
+        $rel = save_image($src, $articleId, 'c' . $imgIdx, $saveDir, $dry);
+        if ($rel === '') { $im->parentNode->removeChild($im); continue; }
+        $im->setAttribute('src', $rel);
+        $im->setAttribute('loading', 'lazy');
+        $imgIdx++;
+    }
+    $root = $xp->query('//div[@id="rw-root"]')->item(0);
+    if (!$root) return '';
+    $out = '';
+    foreach ($root->childNodes as $c) { $out .= $doc->saveHTML($c); }
+    return trim($out);
+}
+
+/** fivefilters/readability 抽正文（头条/知乎；无正文返回 ''） */
+function extract_readability($html, $url, $articleId, $saveDir, $dry) {
+    if (!load_readability()) return '';
+    try {
+        $rd = new \fivefilters\Readability\Readability(new \fivefilters\Readability\Configuration());
+        $rd->parse($html);
+        $body = (string)$rd->getContent();
+        if ($body === '') return '';
+        if (mb_strlen(trim(strip_tags($body)), 'UTF-8') < 120) return '';
+        $clean = sanitize_content($body, $url, $articleId, $saveDir, $dry);
+        if (mb_strlen(trim(strip_tags($clean)), 'UTF-8') < 120) return '';
+        return $clean;
+    } catch (\Throwable $e) {
+        return '';
+    }
+}
+
 function save_image($url, $articleId, $no, $saveDir, $dry) {
     static $cache = [];
     if ($url === '') return '';
@@ -275,7 +370,7 @@ foreach (['微博', '头条', '知乎'] as $cat) {
     $rows = [];
     foreach ($items as $it) {
         $row = [
-            'no' => $it['no'], 'title' => $it['title'], 'summary' => '', 'image_url' => '',
+            'no' => $it['no'], 'title' => $it['title'], 'summary' => '', 'content' => '', 'image_url' => '',
             'source_url' => $it['link'], 'src_image' => '',
         ];
         if ($cat === '知乎') {
@@ -285,7 +380,7 @@ foreach (['微博', '头条', '知乎'] as $cat) {
                 $row['src_image'] = $m['image'];
                 if ($m['url'] !== '') $row['source_url'] = $m['url'];
             }
-            if ($row['summary'] === '') $needBing[] = $it['title'];
+            $needBing[] = $it['title']; // 官方摘要已有也要 Bing 链接：供 og 兜底/正文抽取（zhihu.com 直连 403）
         } elseif ($cat === '头条') {
             $m = match_index($ttMap, $it['title']);
             if ($m) {
@@ -329,6 +424,22 @@ foreach (['微博', '头条', '知乎'] as $cat) {
         }
     }
 
+    // 2.8) readability 正文抽取（头条/知乎；微博不抽；zhihu.com 直连 403 跳过）
+    $contentOk = 0;
+    if ($cat !== '微博') {
+        foreach ($rows as $no => &$r) {
+            $cu = $bingLinks[$no] ?? $r['source_url'];
+            if ($cu === '' || !preg_match('#^https?://#i', $cu)) continue;
+            $host = strtolower((string)parse_url($cu, PHP_URL_HOST));
+            if ($host === '' || strpos($host, 'zhihu.com') !== false || strpos($host, 'weibo.com') !== false) continue;
+            [$page, $err] = http_get($cu, UA_PC, [], 20);
+            if ($page === '' || strlen($page) < 500) continue;
+            $clean = extract_readability($page, $cu, $articleId, $saveDir, $DRY);
+            if ($clean !== '') { $r['content'] = $clean; $contentOk++; }
+        }
+        unset($r);
+    }
+
     // 3) 图片转存（知乎、头条；微博不配图）
     $saved = 0;
     foreach ($rows as &$r) {
@@ -336,7 +447,7 @@ foreach (['微博', '头条', '知乎'] as $cat) {
             $rel = save_image($r['src_image'], $articleId, $r['no'], $saveDir, $DRY);
             if ($rel !== '') { $r['image_url'] = $rel; $saved++; }
         }
-        $r['status'] = ($r['summary'] !== '' || $r['image_url'] !== '') ? 1 : 0;
+        $r['status'] = ($r['summary'] !== '' || $r['image_url'] !== '' || $r['content'] !== '') ? 1 : 0;
     }
     unset($r);
 
@@ -344,25 +455,31 @@ foreach (['微博', '头条', '知乎'] as $cat) {
     if (!$DRY) {
         $pdo->beginTransaction();
         $up = $pdo->prepare("INSERT INTO hot_item_details
-            (article_id, item_no, source, title, summary, image_url, source_url, fetched_at, status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), ?)
+            (article_id, item_no, source, title, summary, content, image_url, source_url, fetched_at, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?)
             ON DUPLICATE KEY UPDATE source=VALUES(source), title=VALUES(title), summary=VALUES(summary),
-              image_url=VALUES(image_url), source_url=VALUES(source_url), fetched_at=VALUES(fetched_at), status=VALUES(status)");
+              content=VALUES(content), image_url=VALUES(image_url), source_url=VALUES(source_url),
+              fetched_at=VALUES(fetched_at), status=VALUES(status)");
         foreach ($rows as $r) {
-            $up->execute([$articleId, $r['no'], $cat, $r['title'], $r['summary'], $r['image_url'],
-                          mb_substr($r['source_url'], 0, 500, 'UTF-8'), $r['status']]);
+            $up->execute([$articleId, $r['no'], $cat, $r['title'], $r['summary'], ($r['content'] !== '' ? $r['content'] : null),
+                          $r['image_url'], mb_substr($r['source_url'], 0, 500, 'UTF-8'), $r['status']]);
         }
         $pdo->commit();
     }
 
-    $sumSummary = 0; $sumImage = 0;
-    foreach ($rows as $r) { if ($r['summary'] !== '') $sumSummary++; if ($r['image_url'] !== '') $sumImage++; }
+    $sumSummary = 0; $sumImage = 0; $sumContent = 0;
+    foreach ($rows as $r) {
+        if ($r['summary'] !== '') $sumSummary++;
+        if ($r['image_url'] !== '') $sumImage++;
+        if ($r['content'] !== '') $sumContent++;
+    }
     $elapsed = round(microtime(true) - $t0, 1);
-    echo "[{$cat}] article={$articleId} items=" . count($rows) . " summary={$sumSummary} image={$sumImage} saved={$saved} status1=" . count(array_filter($rows, fn($r) => $r['status'] === 1)) . " {$elapsed}s" . ($DRY ? " (dry-run)" : "") . "\n";
+    echo "[{$cat}] article={$articleId} items=" . count($rows) . " summary={$sumSummary} content={$sumContent} image={$sumImage} saved={$saved} status1=" . count(array_filter($rows, fn($r) => $r['status'] === 1)) . " {$elapsed}s" . ($DRY ? " (dry-run)" : "") . "\n";
 
     $totalStats['items'] += count($rows);
     $totalStats['summary'] += $sumSummary;
+    $totalStats['content'] = ($totalStats['content'] ?? 0) + $sumContent;
     $totalStats['image'] += $sumImage;
     $totalStats['saved'] += $saved;
 }
-echo "== done items={$totalStats['items']} summary={$totalStats['summary']} image={$totalStats['image']} saved={$totalStats['saved']} total=" . round(microtime(true) - $tAll, 1) . "s" . ($DRY ? " (dry-run, 未写库)" : "") . " ==\n";
+echo "== done items={$totalStats['items']} summary={$totalStats['summary']} content={$totalStats['content']} image={$totalStats['image']} saved={$totalStats['saved']} total=" . round(microtime(true) - $tAll, 1) . "s" . ($DRY ? " (dry-run, 未写库)" : "") . " ==\n";

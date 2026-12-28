@@ -17,7 +17,7 @@
 				<image class="mark rise-scale a2" src="/static/img/app-icon.png" mode="aspectFit"></image>
 				<text class="brand-name">Simple</text>
 				<view class="chip"><view class="chip-dot"></view><text class="chip-t">v{{ currentVersion }}</text></view>
-				<text class="brand-sub">内容、工时、设备，一个 App</text>
+				<text class="brand-sub">内容、热点、视频，一个 App</text>
 			</view>
 
 			<!-- 应用 -->
@@ -89,7 +89,7 @@
 
 			<view class="foot rise a5">
 				<text class="foot-1">© 2026 Simple · 一个人维护</text>
-				<text class="foot-2">内容、工时、设备，都在自己手里</text>
+				<text class="foot-2">内容、热点，都在自己手里</text>
 			</view>
 		</scroll-view>
 	</view>

@@ -44,11 +44,18 @@
 
 				<text class="hi-title">{{ title || '无标题' }}</text>
 
-				<image v-if="imageUrl" class="hi-image" :src="imageUrl" mode="aspectFill"></image>
+				<view class="hi-image-wrap" v-if="imageUrl">
+					<image class="hi-image" :src="imageUrl" mode="aspectFill"></image>
+				</view>
 
-				<view class="hi-summary" v-if="summary">
+				<!-- 正文（readability 抽取，OpenAPI v1.0.7）；没有正文时回退摘要 -->
+				<view class="hi-content" v-if="safeContent">
+					<view class="hi-html" v-html="safeContent"></view>
+					<text class="hi-note">内容由公开信息整理，完整内容请以原文为准</text>
+				</view>
+				<view class="hi-summary" v-else-if="summary">
 					<text class="hi-summary-text">{{ summary }}</text>
-					<text class="hi-note" v-if="summary">摘要由公开信息整理，完整内容请以原文为准</text>
+					<text class="hi-note">摘要由公开信息整理，完整内容请以原文为准</text>
 				</view>
 				<view class="hi-summary" v-else>
 					<text class="hi-summary-text">{{ summaryText }}</text>
@@ -97,6 +104,7 @@ export default {
 			source: '',
 			title: '',
 			summary: '',
+			content: '',
 			imageUrl: '',
 			sourceUrl: '',
 			fetchedAt: '',
@@ -122,6 +130,22 @@ export default {
 		},
 		summaryText() {
 			return '这条暂时没有摘要，点下方查看原文';
+		},
+		safeContent() {
+			let h = this.content || '';
+			if (!h) return '';
+			h = String(h)
+				.replace(/<script[\s\S]*?<\/script>/gi, '')
+				.replace(/<style[\s\S]*?<\/style>/gi, '')
+				.replace(/<iframe[\s\S]*?<\/iframe>/gi, '')
+				.replace(/<object[\s\S]*?<\/object>/gi, '')
+				.replace(/<embed[^>]*>/gi, '')
+				.replace(/<form[\s\S]*?<\/form>/gi, '')
+				.replace(/\son\w+\s*=\s*"[^"]*"/gi, '')
+				.replace(/\son\w+\s*=\s*'[^']*'/gi, '')
+				.replace(/javascript\s*:/gi, '')
+				.replace(/<img /gi, '<img class="hi-img" loading="lazy" ');
+			return h;
 		},
 		others() {
 			return (this.items || []).filter(it => String(it.item_no) !== String(this.itemNo)).slice(0, 5);
@@ -163,6 +187,7 @@ export default {
 						this.source = d.source || this.source;
 						this.title = d.title || '';
 						this.summary = d.summary || '';
+						this.content = d.content || '';
 						this.imageUrl = d.image_url || '';
 						this.sourceUrl = d.source_url || '';
 						this.fetchedAt = (d.fetched_at || '').substring(0, 16);
@@ -212,6 +237,7 @@ export default {
 			this.hot = o.hot || '';
 			this.title = o.title || '';
 			this.summary = '';
+			this.content = '';
 			this.imageUrl = '';
 			this.sourceUrl = o.source_url || '';
 			this.scrollTop = 0;
@@ -265,7 +291,22 @@ export default {
 .hi-dot { width: 12upx; height: 12upx; border-radius: 50%; }
 .hi-hot { font-size: 24upx; color: #9AA1AB; }
 .hi-title { display: block; padding: 0 32upx; font-size: 44upx; font-weight: 700; line-height: 1.38; color: #14161A; }
-.hi-image { display: block; width: calc(100% - 64upx); height: 0; padding-top: calc((100% - 64upx) * 0.5625); margin: 28upx 32upx 0; border-radius: 16upx; background: #EEF0F4; }
+.hi-image-wrap { position: relative; width: calc(100% - 64upx); height: 386upx; margin: 28upx 32upx 0; border-radius: 16upx; overflow: hidden; background: #EEF0F4; }
+.hi-image { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.hi-content { padding: 24upx 32upx 0; }
+.hi-html { font-size: 32upx; line-height: 1.85; color: #2B3038; word-break: break-word; }
+.hi-html :deep(p) { margin: 0 0 24upx; font-size: 32upx; line-height: 1.85; }
+.hi-html :deep(h1) { font-size: 40upx; font-weight: 700; color: #14161A; margin: 36upx 0 16upx; }
+.hi-html :deep(h2) { font-size: 36upx; font-weight: 700; color: #14161A; margin: 32upx 0 14upx; }
+.hi-html :deep(h3) { font-size: 32upx; font-weight: 600; color: #1A1D21; margin: 28upx 0 12upx; }
+.hi-html :deep(img), .hi-html :deep(.hi-img) { display: block; width: 100%; height: auto; border-radius: 16upx; margin: 16upx 0 24upx; }
+.hi-html :deep(a) { color: #1B44A6; text-decoration: underline; }
+.hi-html :deep(ul), .hi-html :deep(ol) { padding-left: 40upx; margin: 16upx 0 24upx; }
+.hi-html :deep(li) { font-size: 32upx; line-height: 1.85; margin-bottom: 8upx; }
+.hi-html :deep(blockquote) { margin: 24upx 0; padding: 20upx 24upx; background: #F7F8FA; border-left: 6upx solid #1B44A6; color: #4A5568; font-size: 28upx; }
+.hi-html :deep(pre) { background: #1e293b; color: #e2e8f0; padding: 24upx; border-radius: 12upx; font-size: 24upx; overflow-x: auto; }
+.hi-html :deep(figcaption) { font-size: 24upx; color: #9AA1AB; text-align: center; margin-bottom: 20upx; }
+.hi-content .hi-note { display: block; margin-top: 12upx; font-size: 24upx; color: #9AA1AB; }
 .hi-summary { padding: 24upx 32upx 0; }
 .hi-summary-text { display: block; font-size: 32upx; line-height: 1.85; color: #2B3038; }
 .hi-note { display: block; margin-top: 12upx; font-size: 24upx; color: #9AA1AB; }

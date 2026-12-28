@@ -15,7 +15,6 @@
 			:circular="false"
 			:vertical="false"
 			:indicator-dots="false"
-			:disable-touch="activeTabIndex === 2"
 		>
 			<!-- 首页（轮播 + 公告） -->
 			<swiper-item class="swiper-item">
@@ -158,31 +157,6 @@
 				</scroll-view>
 			</swiper-item>
 
-			<!-- 智能体 -->
-			<swiper-item class="swiper-item">
-				<view class="agent-page">
-				<scroll-view class="agent-scroll" scroll-y="true" scroll-with-animation :scroll-into-view="agentScrl" show-scrollbar="false">
-						<view class="agent-empty" v-if="agentMsgs.length===0">
-							<view class="agent-logo"><text class="agent-logo-icon">✦</text></view>
-							<text class="agent-logo-name">智能助手</text>
-							<text class="agent-logo-desc">有什么可以帮你的？</text>
-						</view>
-						<view class="agent-chat" v-else>
-							<view class="agent-msg-wrap" v-for="(m,i) in agentMsgs" :key="i" :class="m.role">
-								<view class="agent-avatar" v-if="m.role==='ai'"><text class="agent-avatar-t">AI</text></view>
-								<view class="agent-bubble" :class="{wait:m.wait}"><text class="agent-bubble-t">{{m.content}}</text></view>
-							</view>
-						</view>
-						<view id="agent-bottom" style="height:1px"></view>
-					</scroll-view>
-					<view class="agent-foot">
-						<view class="agent-input-wrap">
-							<input class="agent-input" v-model="agentInput" placeholder="发消息..." @confirm="agentSend" :disabled="agentLoading" cursor-spacing="100" confirm-type="send"/>
-							<view class="agent-send" @click="agentSend" v-if="agentInput.trim()"><text class="agent-send-icon">↑</text></view>
-						</view>
-					</view>
-				</view>
-			</swiper-item>
 		</swiper>
 
 		<!-- 生日祝福卡片（生日当天首启弹一次） -->
@@ -242,10 +216,6 @@ export default {
 			categories: [],
 			activeCategory: 'all',
 			articlesRefreshing: false,
-			agentInput: '',
-			agentMsgs: [],
-			agentLoading: false,
-			agentScrl: '',
 			// 生日祝福卡片（当天首启弹一次）
 			bday: { show: false, emoji: '🎂', title: '', message: '', sub: '', button: '谢谢', from: '#2E6BF0', to: '#8B5CF6' }
 		};
@@ -284,27 +254,11 @@ export default {
 		// 加载首页轮播 + 公告 + 推荐
 		this.loadHome(true);
 		this.loadRecommend();
-		// 监听键盘高度变化（onKeyboardHeightChange 仅 App 端支持，需能力检测）
-		if (uni.onKeyboardHeightChange) {
-			this._keyboardHandler = (res) => {
-				if (res.height > 0) {
-					this.$nextTick(() => { this.agentScrl = 'agent-bottom'; });
-				}
-			};
-			uni.onKeyboardHeightChange(this._keyboardHandler);
-		}
 	},
 	onShow() {
 		// 回到页面优先读缓存秒开；下拉刷新/切分类可强制获取最新
 		if (this.activeTab === 'articles') this.loadArticles(true);
 		this.checkBirthday();
-	},
-	onUnload() {
-		// 移除键盘监听，防止内存泄漏
-		if (this._keyboardHandler && uni.offKeyboardHeightChange) {
-			uni.offKeyboardHeightChange(this._keyboardHandler);
-			this._keyboardHandler = null;
-		}
 	},
 	methods: {
 		// ===== 生日祝福 =====
@@ -499,7 +453,7 @@ export default {
 		badgeStyle(name) { return badgeStyleFn(name); },
 		switchTab(tab) {
 			this.activeTab = tab;
-			const map = { home: 0, articles: 1, agent: 2 };
+			const map = { home: 0, articles: 1 };
 			const index = map[tab] !== undefined ? map[tab] : 0;
 			if (index === this.activeTabIndex) {
 				// 已是当前 Tab：swiper 不会触发 change，手动刷新一次（用户主动点击，强制取最新）
@@ -513,7 +467,7 @@ export default {
 		onSwiperChange(event) {
 			const index = event.detail.current;
 			this.activeTabIndex = index;
-			const tabs = ['home', 'articles', 'agent'];
+			const tabs = ['home', 'articles'];
 			this.activeTab = tabs[index] || 'home';
 			if (this.activeTab === 'home') this.loadHome(true);
 			else if (this.activeTab === 'articles') this.loadArticles(true);
@@ -590,33 +544,6 @@ export default {
 			this.articlesRefreshing = true;
 			try { await this.loadArticles(false); } catch (e) { /* silent */ }
 			this.articlesRefreshing = false;
-		},
-		async agentSend() {
-			const t = this.agentInput.trim();
-			if (!t || this.agentLoading) return;
-			this.agentInput = '';
-			this.agentLoading = true;
-			this.agentMsgs.push({ role: 'user', content: t });
-			this.agentMsgs.push({ role: 'ai', content: '...', wait: true });
-			this.$nextTick(() => { this.agentScrl = 'agent-bottom'; });
-			try {
-				const res = await uni.request({
-					url: API_BASE + 'ai_proxy.php',
-					method: 'POST',
-					header: { 'Content-Type': 'application/json' },
-					data: { message: t, max_tokens: 500 },
-					timeout: 90000
-				});
-				this.agentLoading = false;
-				this.agentMsgs = this.agentMsgs.filter(m => !m.wait);
-				const reply = res?.data?.data?.reply || res?.data?.reply || '...';
-				this.agentMsgs.push({ role: 'ai', content: reply });
-			} catch (e) {
-				this.agentLoading = false;
-				this.agentMsgs = this.agentMsgs.filter(m => !m.wait);
-				this.agentMsgs.push({ role: 'ai', content: '连接失败' });
-			}
-			this.$nextTick(() => { this.agentScrl = 'agent-bottom'; });
 		},
 		viewArticle(article) {
 			uni.navigateTo({
@@ -905,31 +832,6 @@ export default {
 
 /* 隐藏滚动条 */
 /* 智能体 */
-.agent-page{display:flex;flex-direction:column;height:100%;overflow:hidden}
-.agent-scroll{flex:1;height:0;min-height:0;padding:24upx 20upx;background:#f5f6f8;box-sizing:border-box}
-.agent-empty{text-align:center;padding:200upx 0}
-.agent-logo{width:88upx;height:88upx;border-radius:24upx;background:linear-gradient(135deg,#1b44a6,#3071f6);display:flex;align-items:center;justify-content:center;margin:0 auto 20upx;box-shadow:0 8upx 30upx rgba(48,113,246,.3)}
-.agent-logo-icon{font-size:48upx;color:#fff}
-.agent-logo-name{font-size:36upx;font-weight:700;color:#1f2937;display:block;margin-bottom:6upx}
-.agent-logo-desc{font-size:22upx;color:#9ca3af;display:block}
-.agent-msg-wrap{display:flex;margin-bottom:20upx}
-.agent-msg-wrap.user{justify-content:flex-end}
-.agent-msg-wrap.ai{justify-content:flex-start}
-.agent-avatar{width:60upx;height:60upx;border-radius:50%;background:#e8f0fe;display:flex;align-items:center;justify-content:center;margin-right:12upx;flex-shrink:0}
-.agent-avatar-t{font-size:20upx;font-weight:700;color:#3071f6}
-.agent-bubble{max-width:75%;padding:18upx 22upx;border-radius:18upx}
-.agent-msg-wrap.user .agent-bubble{background:#3071f6;border-bottom-right-radius:4upx}
-.agent-msg-wrap.ai .agent-bubble{background:#fff;border-bottom-left-radius:4upx;box-shadow:0 2upx 8upx rgba(0,0,0,.04)}
-.agent-bubble-t{font-size:28upx;line-height:1.6;white-space:pre-wrap;word-break:break-word}
-.agent-msg-wrap.user .agent-bubble-t{color:#fff}
-.agent-msg-wrap.ai .agent-bubble-t{color:#303132}
-.agent-bubble.wait{background:#e5e7eb}
-.agent-bubble.wait .agent-bubble-t{color:#909398}
-.agent-foot{flex-shrink:0;background:#fff;padding:16upx 20upx;padding-bottom:calc(16upx + env(safe-area-inset-bottom));border-top:1px solid #f0f0f0;transition:padding-bottom .3s}
-.agent-input-wrap{display:flex;align-items:center;background:#f3f4f6;border-radius:40upx;padding:8upx 12upx 8upx 24upx}
-.agent-input{flex:1;height:60upx;font-size:28upx;color:#303132;border:none;background:transparent}
-.agent-send{width:60upx;height:60upx;border-radius:50%;background:#3071f6;display:flex;align-items:center;justify-content:center;flex-shrink:0}
-.agent-send-icon{font-size:28upx;color:#fff;font-weight:700}
 ::-webkit-scrollbar{width:0;height:0;background:transparent}
 /* ===== 首页：推荐图片流（双列瀑布流） ===== */
 .rec-section { margin-top: 24upx; }

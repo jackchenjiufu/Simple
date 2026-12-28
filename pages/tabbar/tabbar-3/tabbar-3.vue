@@ -14,18 +14,20 @@
 			</view>
 		</view>
 
-		<!-- 三源切换：微博 / 头条 / 知乎 -->
-		<view class="source-tabs">
-			<view
-				v-for="s in sources"
-				:key="s"
-				class="source-tab"
-				:class="{ active: activeSource === s }"
-				@click="switchSource(s)"
-			>
-				<text>{{ s }}</text>
+		<!-- 来源切换：7 个来源，横向滑动 -->
+		<scroll-view class="source-tabs" scroll-x="true" show-scrollbar="false">
+			<view class="source-tab-row">
+				<view
+					v-for="s in sources"
+					:key="s"
+					class="source-tab"
+					:class="{ active: activeSource === s }"
+					@click="switchSource(s)"
+				>
+					<text>{{ s }}</text>
+				</view>
 			</view>
-		</view>
+		</scroll-view>
 
 		<scroll-view
 			class="body"
@@ -89,7 +91,7 @@
 import apiConfig from '../../../utils/api.js';
 
 const PAGE_SIZE = 20;
-const SOURCES = ['微博', '头条', '知乎'];
+const SOURCES = ['微博', '头条', '知乎', '小红书', 'HackerNews', '国际新闻', '抖音', '36氪', '掘金', '少数派', 'B站'];
 
 function emptyCache() {
 	const m = {};
@@ -193,6 +195,14 @@ export default {
 			if (c.indexOf('微') >= 0) return '微';
 			if (c.indexOf('头') >= 0) return '头';
 			if (c.indexOf('知') >= 0) return '知';
+			if (c.indexOf('小红书') >= 0) return '书';
+			if (/hacker/i.test(c)) return 'H';
+			if (c.indexOf('国际') >= 0) return '国';
+			if (c.indexOf('抖音') >= 0) return '抖';
+			if (c.indexOf('36氪') >= 0) return '氪';
+			if (c.indexOf('掘金') >= 0) return '掘';
+			if (c.indexOf('少数派') >= 0) return '少';
+			if (c.indexOf('B站') >= 0) return 'B';
 			return '资';
 		},
 		srcClass(it) {
@@ -200,6 +210,14 @@ export default {
 			if (c.indexOf('微') >= 0) return 'src-weibo';
 			if (c.indexOf('头') >= 0) return 'src-toutiao';
 			if (c.indexOf('知') >= 0) return 'src-zhihu';
+			if (c.indexOf('小红书') >= 0) return 'src-xhs';
+			if (/hacker/i.test(c)) return 'src-hn';
+			if (c.indexOf('国际') >= 0) return 'src-intl';
+			if (c.indexOf('抖音') >= 0) return 'src-douyin';
+			if (c.indexOf('36氪') >= 0) return 'src-36kr';
+			if (c.indexOf('掘金') >= 0) return 'src-juejin';
+			if (c.indexOf('少数派') >= 0) return 'src-sspai';
+			if (c.indexOf('B站') >= 0) return 'src-bilibili';
 			return 'src-other';
 		},
 		cleanExcerpt(t) {
@@ -293,8 +311,9 @@ export default {
 .search-input { flex: 1; min-width: 0; font-size: 26upx; color: #303132; }
 .search-ph { color: #c0c4cc; }
 .search-clear { font-size: 34upx; color: #9aa0a8; padding: 0 6upx; }
-.source-tabs { display: flex; background: #ffffff; padding: 0 24upx 12upx; flex-shrink: 0; border-bottom: 1px solid #f0f0f0; }
-.source-tab { flex: 1; display: flex; align-items: center; justify-content: center; height: 64upx; border-radius: 32upx; margin: 0 8upx; font-size: 28upx; color: #606266; background: #f4f6fa; }
+.source-tabs { background: #ffffff; padding: 0 0 12upx; flex-shrink: 0; border-bottom: 1px solid #f0f0f0; white-space: nowrap; width: 100%; }
+.source-tab-row { display: inline-flex; padding: 0 16upx; }
+.source-tab { display: flex; align-items: center; justify-content: center; height: 64upx; border-radius: 32upx; margin: 0 8upx; padding: 0 28upx; font-size: 28upx; color: #606266; background: #f4f6fa; flex-shrink: 0; }
 .source-tab.active { color: #ffffff; background: #1b44a6; font-weight: 600; }
 .body { flex: 1; min-height: 0; }
 .list { padding: 8upx 0 40upx; }
@@ -303,6 +322,14 @@ export default {
 .src-weibo { background: linear-gradient(135deg, #f5503c, #ff8a5c); }
 .src-toutiao { background: linear-gradient(135deg, #e2453d, #f57a6f); }
 .src-zhihu { background: linear-gradient(135deg, #1b62d6, #4f8cf7); }
+.src-xhs { background: linear-gradient(135deg, #FF2E4D, #ff6b7a); }
+.src-hn { background: linear-gradient(135deg, #FF6600, #ff9447); }
+.src-intl { background: linear-gradient(135deg, #128A4A, #35b06e); }
+.src-douyin { background: linear-gradient(135deg, #161823, #3a3d52); }
+.src-36kr { background: linear-gradient(135deg, #1E6FFF, #5B9BFF); }
+.src-juejin { background: linear-gradient(135deg, #1E80FF, #4DA3FF); }
+.src-sspai { background: linear-gradient(135deg, #D33A31, #ef6b62); }
+.src-bilibili { background: linear-gradient(135deg, #FB7299, #ff9bb6); }
 .src-other { background: linear-gradient(135deg, #6b7280, #9ca3af); }
 .thumb { background: #eef0f4; }
 .item-main { flex: 1; min-width: 0; }

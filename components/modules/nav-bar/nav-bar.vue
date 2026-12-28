@@ -28,14 +28,6 @@
           <text class="nav-label">文章</text>
           <view class="nav-indicator" v-if="activeTab === 'articles'"></view>
         </view>
-        <view
-          class="nav-item"
-          :class="{ active: activeTab === 'agent' }"
-          @click="switchTab('agent')"
-        >
-          <text class="nav-label">智能体</text>
-          <view class="nav-indicator" v-if="activeTab === 'agent'"></view>
-        </view>
       </view>
     </template>
   </view>

@@ -414,9 +414,9 @@
     "methods": [
       "GET"
     ],
-    "desc": "热榜条目站内详情（匿名；article_id 必填，item_no 选填；传 item_no 返回单条，不传返回该文章全部条目；summary/image_url 无详情时为空串，image_url 为本站绝对地址，微博恒为空；400 缺少/非法参数，404 未找到该热榜条目）",
+    "desc": "热榜条目站内详情（匿名；article_id 必填，item_no 选填；传 item_no 返回单条，不传返回该文章全部条目；summary/image_url/content 无详情时为空串；content 为 readability 抽取的净化正文 HTML（头条/知乎，图片已转存，微博为空），image_url 为本站绝对地址、微博恒为空；400 缺少/非法参数，404 未找到该热榜条目）",
     "paramsText": "[{\"name\": \"article_id\", \"required\": 1, \"desc\": \"热榜文章 articles.id\"}, {\"name\": \"item_no\", \"required\": 0, \"desc\": \"榜单序号（1 起）；不传返回全部条目\"}]",
-    "example": "{\"code\": 200, \"message\": \"success\", \"data\": {\"article_id\": 12184, \"item_no\": 1, \"source\": \"头条\", \"title\": \"标题\", \"summary\": \"摘要\", \"image_url\": \"http://139.196.185.197:7070/doo/server/uploads/hot/hot_12184_1_ab12cd34.jpg\", \"source_url\": \"https://www.toutiao.com/trending/...\", \"fetched_at\": \"2026-12-29 08:35:12\"}}",
+    "example": "{\"code\": 200, \"message\": \"success\", \"data\": {\"article_id\": 12184, \"item_no\": 1, \"source\": \"头条\", \"title\": \"标题\", \"summary\": \"摘要\", \"image_url\": \"http://139.196.185.197:7070/doo/server/uploads/hot/hot_12184_1_ab12cd34.jpg\", \"source_url\": \"https://www.toutiao.com/trending/...\", \"fetched_at\": \"2026-12-29 08:35:12\", \"content\": \"<div><p>正文…</p><img src=\\\"http://139.196.185.197:7070/doo/server/uploads/hot/hot_12184_c0_xxxx.webp\\\"></div>\"}}",
     "group": "内容"
   }
 ]

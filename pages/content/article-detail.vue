@@ -249,7 +249,13 @@ export default {
 	},
 	computed: {
 		displaySource() {
-			return this.article.category || this.article.source_name || '';
+			const c = this.article.category || '';
+			const tags = Array.isArray(this.article.tags) ? this.article.tags : [];
+			if (!c || c === 'document') {
+				if (tags[0]) return tags[0];
+				if (c === 'document') return '公告';
+			}
+			return c || this.article.source_name || '';
 		},
 		sanitizedContent() {
 			const hot = this.hotData;
@@ -345,35 +351,40 @@ export default {
 			loadArticleById() {
 				const id = this._pendingId;
 				if (!id) { this.missingType = 'gone'; this.articleMissing = true; return; }
-				const cats = ['微博', '头条', '知乎'];
-				let idx = 0;
-				let loaded = false;
-				let netFail = 0;
-				const tryNext = () => {
+				const cats = ['微博', '头条', '知乎', '公告'];
+				const PAGE = 50;
+				const MAX_PAGES = 8;
+				let ci = 0, offset = 0, loaded = false, netFail = 0, anyOk = false;
+				const step = () => {
 					if (loaded) return;
-					if (idx >= cats.length) {
-						this.missingType = netFail >= cats.length ? 'fail' : 'gone';
+					if (ci >= cats.length) {
+						this.missingType = (!anyOk && netFail > 0) ? 'fail' : 'gone';
 						this.articleMissing = true;
 						return;
 					}
-					const cat = cats[idx++];
+					const cat = cats[ci];
 					uni.request({
 						url: apiConfig.baseUrl + 'get_articles.php',
 						method: 'GET',
-						data: { category: cat, limit: 50 },
+						data: { category: cat, limit: PAGE, offset: offset },
 						success: (res) => {
 							try {
 								const r = typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
 								const arr = (r && r.data && r.data.articles) || [];
+								anyOk = true;
 								const hit = arr.find(a => String(a.id) === String(id));
-								if (hit) { loaded = true; this.applyArticle(hit); }
-								else tryNext();
-							} catch (e) { tryNext(); }
+								if (hit) { loaded = true; this.applyArticle(hit); return; }
+								offset += PAGE;
+								if (arr.length < PAGE || offset >= PAGE * MAX_PAGES) { ci++; offset = 0; }
+								step();
+							} catch (e) {
+								netFail++; ci++; offset = 0; step();
+							}
 						},
-						fail: () => { netFail++; tryNext(); }
+						fail: () => { netFail++; ci++; offset = 0; step(); }
 					});
 				};
-				tryNext();
+				step();
 			},
 			reloadArticle() {
 				this.articleMissing = false;
@@ -674,7 +685,8 @@ export default {
 		},
 		loadRelated() {
 			const cat = this.article.category || '';
-			if (!cat) { this.relatedList = []; return; }
+			// 公告类（document）没有同源文章可查，直接隐藏「同源更多」
+			if (!cat || cat === 'document') { this.relatedList = []; return; }
 			if (this.relatedLoading) return;
 			this.relatedLoading = true;
 			uni.request({
