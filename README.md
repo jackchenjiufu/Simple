@@ -18,7 +18,7 @@
 
 因此，**克隆本仓库后无法运行原来的 PHP 后端，也拿不到原生 HTML/JS 版管理后台**：
 
-- App 的常规业务接口（`utils/config.js` 默认指向 `http://139.196.185.197:7070/doo/server/api/`，按 `apiVersion` 切换 v1/v2 路径）以及 `admin-vue`（`/doo/server/api/v2`）请求的都是线上部署的 PHP 接口，源码不在本仓库。
+- App 的常规业务接口（`utils/config.js` 中 `host` 为占位符 `YOUR_SERVER_IP`，默认 `http://YOUR_SERVER_IP:7070/doo/server/api/`，按 `apiVersion` 切换 v1/v2 路径）以及 `admin-vue`（`/doo/server/api/v2`）请求的都是线上部署的 PHP 接口，源码不在本仓库。
 - 新的后端源码在 `server-node/`（NestJS，`/api/v3`）。App 的监控相关页面已经走 `/doo/server/api/v3/monitor`（见 `utils/monitor-api.js`、`utils/alert-push.js`），App 内管理页也可切换 API 版本（v1 / v2 / v3）。
 - 根目录的 `v2_index.php`、`v2_admin_v2api.php` 是旧 PHP 后端的遗留文件，引用了 `../config/`、`../middleware/` 等未跟踪目录，仅在原部署目录下有意义。
 
@@ -84,7 +84,7 @@ npm run build:mp-weixin # node scripts/build-app.js mp-weixin
 
 - 依赖为 `@dcloudio/uni-app` 等 alpha 发布版本、Vue 3.4、Vuex 4、Vite 5。`package.json` 的 `name`/`description` 仍是 `uni-tabbar-template` 模板的残留，`scripts` 和 `dependencies` 才是实际使用的。
 - `build:app` 会在构建后自动执行 `scripts/patch-manifest-sdk.js`，把产物里的 `compilerVersion` 对齐手机端 5+ Runtime SDK（默认 `5.15`，可用 `WGT_SDK_VERSION=5.16` 覆盖），避免启动时版本不匹配弹窗。
-- 服务器地址集中在 `utils/config.js`（`host` / `port` / `sitePath`，当前写死为 `139.196.185.197:7070` 和 `/doo`），换环境只需改这里。
+- 服务器地址集中在 `utils/config.js`（`host` / `port` / `sitePath`，默认 `host` 为占位符 `YOUR_SERVER_IP`、端口 `7070`、站点路径 `/doo`），换环境只需改这里。
 - 小程序端请求经 `cloudfunctions/apiProxy` 云函数代理（`utils/request.js` 中的 `MP-WEIXIN` 分支）；`scripts/mp-cloud-sync.sh` 用于把云函数拷入小程序编译产物并修正 appid。
 
 ### 2. 管理后台（admin-vue）
@@ -99,7 +99,7 @@ npm run build     # vite build → ../admin-vue-dist（已 gitignore）
 npm run preview
 ```
 
-- `vite.config.js`：`base: '/doo/admin-vue/'`，构建输出到 `../admin-vue-dist`；开发服务器把 `/doo/server/api` 代理到 `http://139.196.185.197:7070`。
+- `vite.config.js`：`base: '/doo/admin-vue/'`，构建输出到 `../admin-vue-dist`；开发服务器把 `/doo/server/api` 代理到 `VITE_API_TARGET`（默认 `http://YOUR_SERVER_IP:7070`）。
 - 接口层在 `src/api/index.js`，`baseURL` 为 `/doo/server/api/v2`（线上 PHP 接口）。
 - 路由支持从 App web-view 带 `?admin_token=...` 进入并向后端校验身份；移动端 `?mobile=1` 进入卡片式首页。
 - `admin-vue/scripts/` 下有 SFC 语法检查小工具（`check-sfc.cjs`、`validate-vue.cjs`），不是测试框架。
