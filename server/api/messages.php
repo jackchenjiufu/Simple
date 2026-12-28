@@ -91,6 +91,48 @@ function containsSensitiveWord($content) {
     return false;
 }
 
+/**
+ * 通知内部 WebSocket 服务（127.0.0.1:1885，见 websocket/ws-server.js）向指定用户推送。
+ * 尽力而为：连接超时 0.5s、总超时 1.5s，任何失败静默忽略，绝不阻塞/影响消息发送；
+ * App 端仍保留轮询兜底。
+ */
+function pushWsEvent($userId, $payload) {
+    $body = json_encode(array(
+        'userId' => (string)$userId,
+        'data' => $payload,
+    ), JSON_UNESCAPED_UNICODE);
+    if ($body === false) return;
+
+    if (function_exists('curl_init')) {
+        $ch = curl_init('http://127.0.0.1:1885');
+        if ($ch === false) return;
+        curl_setopt_array($ch, array(
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => $body,
+            CURLOPT_HTTPHEADER => array('Content-Type: application/json'),
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT_MS => 500,
+            CURLOPT_TIMEOUT_MS => 1500,
+            CURLOPT_NOSIGNAL => 1,
+        ));
+        @curl_exec($ch);
+        @curl_close($ch);
+        return;
+    }
+
+    // 未安装 curl 扩展时的兜底（流超时 1s）
+    $ctx = stream_context_create(array(
+        'http' => array(
+            'method' => 'POST',
+            'header' => "Content-Type: application/json\r\n",
+            'content' => $body,
+            'timeout' => 1,
+            'ignore_errors' => true,
+        ),
+    ));
+    @file_get_contents('http://127.0.0.1:1885', false, $ctx);
+}
+
 $uid = authenticateUser($db);
 if ($uid <= 0) {
     http_response_code(401);
@@ -254,6 +296,7 @@ switch ($action) {
         $ins = $db->prepare("INSERT INTO messages (conversation_id, sender_id, receiver_id, content, is_read, reported) VALUES (?, ?, ?, ?, 0, 0)");
         $ins->execute(array($cid, $uid, $peerId, $content));
         $msgId = (int)$db->lastInsertId();
+        $createdAt = date('Y-m-d H:i:s');
 
         // 更新会话摘要 + 未读
         if ($uid === (int)min($uid, $peerId)) {
@@ -264,10 +307,25 @@ switch ($action) {
         $uStmt = $db->prepare($upd);
         $uStmt->execute(array($content, $uid, $cid));
 
+        // 实时推送给接收方（失败静默，不影响发送结果）
+        pushWsEvent($peerId, array(
+            'type' => 'message',
+            'conversation_id' => $cid,
+            'message' => array(
+                'id' => $msgId,
+                'sender_id' => $uid,
+                'receiver_id' => $peerId,
+                'content' => $content,
+                'is_read' => 0,
+                'reported' => 0,
+                'created_at' => $createdAt,
+            ),
+        ));
+
         echo json_encode(array(
             "code" => 200,
             "message" => "发送成功",
-            "data" => array('id' => $msgId, 'conversation_id' => $cid, 'created_at' => date('Y-m-d H:i:s'))
+            "data" => array('id' => $msgId, 'conversation_id' => $cid, 'created_at' => $createdAt)
         ), JSON_UNESCAPED_UNICODE);
         break;
 

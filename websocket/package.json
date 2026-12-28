@@ -1,0 +1,14 @@
+{
+  "name": "doo-websocket",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DOO 私聊 WebSocket 推送服务（ws + mysql2）",
+  "main": "ws-server.js",
+  "scripts": {
+    "start": "node ws-server.js"
+  },
+  "dependencies": {
+    "mysql2": "^3.11.5",
+    "ws": "^8.18.0"
+  }
+}
