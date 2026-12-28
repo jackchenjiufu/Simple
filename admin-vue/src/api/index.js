@@ -97,5 +97,25 @@ api.interceptors.request.use(config => {
   return config
 })
 
+// V4（Go 引擎）管理接口：与 V2 同一套管理员鉴权头
+export const apiV4 = axios.create({ baseURL: '/doo/server/api/v4', timeout: 15000 })
+apiV4.interceptors.request.use(config => {
+  const adminUid = localStorage.getItem('admin_uid')
+  const adminToken = localStorage.getItem('admin_token')
+  if (adminUid) config.headers['X-Admin-Uid'] = adminUid
+  if (adminToken) config.headers['X-Admin-Token'] = adminToken
+  return config
+})
+
+/** V4 接口清单（含每个接口的 v4 已迁标记 / v4_count），管理后台用来展示 Go 迁移进度 */
+export const getV4Apis = () => apiV4.get('/admin_apis')
+
+/** IOT 管理（汇控 4DI/4DO，经 Go 代理 io-service） */
+export const getIot = () => apiV4.get('/admin_iot')
+export const iotAction = (payload) => apiV4.post('/admin_iot', payload)
+
+/** 摄像头监控（农场相机状态 + 告警计数 + 人形/车牌识别自动跟播，Go 代理 camctl） */
+export const getCamera = () => apiV4.get('/admin_camera')
+
 
 export default api

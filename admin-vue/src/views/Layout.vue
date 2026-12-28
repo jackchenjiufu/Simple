@@ -94,7 +94,7 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   Menu, ArrowLeft, User, Picture, PictureFilled, Bell, Reading, ChatDotSquare, Connection,
   Monitor, DataAnalysis, DataLine, DocumentCopy, Setting, Tools, Timer, Odometer, Coin, Star,
-  Expand, Fold, ArrowDown, Refresh, SwitchButton, MagicStick, Present
+  Expand, Fold, ArrowDown, Refresh, SwitchButton, MagicStick, Present, VideoCamera
 } from '@element-plus/icons-vue'
 import api, { getMyPermissions } from '@/api'
 import MobileHome from '@/views/MobileHome.vue'
@@ -163,6 +163,8 @@ const menus = [
   { path: '/logs', title: '系统日志', icon: DocumentCopy, permission: 'manage_logs' },
   { path: '/ai-logs', title: 'AI 审计', icon: MagicStick, permission: 'manage_logs' },
   { path: '/api-monitor', title: '接口监控', icon: Monitor, permission: 'view_stats' },
+  { path: '/iot', title: 'IOT 管理', icon: Connection, permission: 'view_stats' },
+  { path: '/camera', title: '摄像头监控', icon: VideoCamera, permission: 'view_stats' },
   { path: '/permissions', title: '权限管理', icon: Setting, permission: 'manage_permissions' },
   { path: '/overtime', title: '加班管理', icon: Timer, permission: 'manage_overtime' },
   { path: '/apis', title: 'API 管理', icon: Connection, permission: 'manage_system' },

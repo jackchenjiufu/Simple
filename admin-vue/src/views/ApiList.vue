@@ -17,16 +17,17 @@
         </div>
         <div class="mc-ver-stats">
           <div class="mc-ver-stat"><span class="mc-ver-k">v2 接口</span><span class="mc-ver-v">{{ v2Count }}/{{ v2Total }}</span></div>
+          <div class="mc-ver-stat"><span class="mc-ver-k">v4 已迁</span><span class="mc-ver-v">{{ v4Count }}/{{ v4Total }}</span></div>
           <div class="mc-ver-stat"><span class="mc-ver-k">状态</span><span class="mc-ver-v" :class="curVerSafe ? 'm-ok' : 'm-pend'">{{ curVerSafe ? apiVer + ' 生效中' : 'v1 生效中' }}</span></div>
         </div>
-        <div class="mc-ver-foot">启动/切换 v1 ↔ v2 ↔ v3，点击打开 ›</div>
+        <div class="mc-ver-foot">启动/切换 v1 ↔ v2 ↔ v3 ↔ v4，点击打开 ›</div>
       </div>
 
       <div class="mc-tabs">
         <div v-for="t in ['docs', 'v2']" :key="t" class="mc-tab"
              :class="{ active: mcTab === t }" @click="onMcTabChange(t)">
           {{ tabLabel(t) }}
-          <span v-if="t === 'v2'" class="mc-tab-ver" :class="curVerSafe ? 'tv2' : 'tv1'">{{ curVerSafe ? 'v2' : 'v1' }}</span>
+          <span v-if="t === 'v2'" class="mc-tab-ver" :class="curVerSafe ? 'tv2' : 'tv1'">{{ curVerSafe ? apiVer : 'v1' }}</span>
         </div>
       </div>
       <div class="mc-toolbar">
@@ -93,7 +94,7 @@
         <!-- v2 迁移卡片 -->
         <template v-else>
           <div class="mc-v2-bar">
-            <div class="mc-v2-stat">v2 已创建 <b>{{ v2Count }}</b> / {{ v2Total }} 个接口</div>
+            <div class="mc-v2-stat">v2 已创建 <b>{{ v2Count }}</b> / {{ v2Total }} 个接口 · v4 已迁 <b>{{ v4Count }}</b> / {{ v4Total }} · 无需迁 {{ legacyCount }}</div>
             <span class="mc-fbtn" :class="{ disabled: creatingAll }" @click.stop="mCreateAllSheet = true">
               {{ creatingAll ? '创建中...' : '一键创建全部' }}</span>
           </div>
@@ -104,6 +105,8 @@
                 <div class="mc-data">{{ row.v2 ? '已生成 v2 版本，App 端走 /api/v2/ 路径' : '尚未创建 v2 版本（App 端访问将 404）' }}</div>
               </div>
               <span class="mc-mod" :class="row.v2 ? 'm-safe' : 'm-pending'">{{ row.v2 ? '已创建' : '未创建' }}</span>
+              <span v-if="isV4File(row.file)" class="mc-mod m-safe" style="margin-left:4px">v4 已迁</span>
+              <span v-else-if="isLegacyFile(row.file)" class="mc-mod" style="margin-left:4px">无需迁</span>
             </div>
             <div class="mc-actions">
               <template v-if="!row.v2">
@@ -244,7 +247,15 @@
                 <span v-if="apiVer === 'v3'" class="mc-ver-cur">当前生效</span>
                 <span v-else class="mc-ver-go">切换</span>
               </div>
-              <div class="mc-ver-note">切换后 App 端下次启动自动跟随新版本；v3 由 Node 引擎应答（88 接口），v1/v2 走 PHP 引擎。</div>
+              <div class="mc-ver-opt" :class="{ active: apiVer === 'v4', busy: switchingVer }" @click="askMcSwitchVer('v4')">
+                <div>
+                  <div class="mc-ver-name">v4<span class="mc-ver-sub">/api/v4/（Go 引擎·测试）</span></div>
+                  <div class="mc-ver-desc">App 端请求 /api/v4/ 路径（doo-v4 Go 后端）</div>
+                </div>
+                <span v-if="apiVer === 'v4'" class="mc-ver-cur">当前生效</span>
+                <span v-else class="mc-ver-go">切换</span>
+              </div>
+              <div class="mc-ver-note">切换后 App 端下次启动自动跟随新版本；v4 由 Go 引擎应答（测试），v3 由 Node 引擎应答（88 接口），v1/v2 走 PHP 引擎。</div>
             </template>
             <template v-else>
               <div style="font-size:15px;color:#333;padding:6px 2px 2px">确定要切换到 <b style="color:#2f6bf0">{{ mVerTarget }}</b>？</div>
@@ -264,8 +275,9 @@
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
       <h2 style="margin:0">API 管理</h2>
       <div style="display:flex;align-items:center;gap:8px">
-        <el-tag :type="apiVersion === 'v3' ? 'success' : (apiVersion === 'v2' ? 'success' : 'info')" size="small">{{ apiVersion === 'v3' ? 'v3 生效中' : (apiVersion === 'v2' ? 'v2 生效中' : 'v1 生效中') }}</el-tag>
+        <el-tag :type="(apiVersion === 'v4' || apiVersion === 'v3' || apiVersion === 'v2') ? 'success' : 'info'" size="small">{{ apiVersion === 'v4' ? 'v4 生效中' : (apiVersion === 'v3' ? 'v3 生效中' : (apiVersion === 'v2' ? 'v2 生效中' : 'v1 生效中')) }}</el-tag>
         <el-tag type="primary" size="small">{{ v2Count }} 个 v2 接口</el-tag>
+        <el-tag v-if="v4Ready" type="warning" size="small">{{ v4Count }} 个 v4 接口（Go）</el-tag>
         <el-button size="small" :loading="loadingAll" @click="loadAll">刷新</el-button>
       </div>
     </div>
@@ -352,7 +364,7 @@
       </el-tab-pane>
 
       <!-- ═══════════ Tab2: v2 版本切换与迁移 ═══════════ -->
-      <el-tab-pane label="v2 版本与迁移" name="v2">
+      <el-tab-pane label="版本与迁移" name="v2">
         <el-card shadow="never" style="margin-bottom:16px">
           <template #header>API 版本状态</template>
           <div style="font-size:13px;color:#555;line-height:2.2">
@@ -362,13 +374,15 @@
                 <el-option label="v1（无版本段）" value="v1" />
                 <el-option label="v2（/api/v2/）" value="v2" />
                 <el-option label="v3（/api/v3/ Node）" value="v3" />
+                <el-option label="v4（/api/v4/ Go 测试）" value="v4" />
               </el-select>
-              <el-tag v-if="apiVer === 'v3'" type="success" size="small">Node 生效中</el-tag>
+              <el-tag v-if="apiVer === 'v4'" type="success" size="small">Go 生效中</el-tag>
+              <el-tag v-else-if="apiVer === 'v3'" type="success" size="small">Node 生效中</el-tag>
               <el-tag v-else-if="apiVer === 'v2'" type="success" size="small">生效中</el-tag>
               <span style="color:#909399;font-size:12px">App 端启动时自动跟随，无需发版</span>
             </div>
             <div style="font-size:12px;color:#b88230">
-              Nginx 下 .htaccess 不生效：v2 接口需物理文件（server/api/v2/xxx.php）；未创建的 v2 接口在 App 端会 404。
+              Nginx 下 .htaccess 不生效：v2 接口需物理文件（server/api/v2/xxx.php）；未创建的 v2 接口在 App 端会 404。v4 走 Go 引擎（/api/v4/）直接应答，不需要物理文件（当前已迁 {{ v4Count }} 个）。
             </div>
           </div>
         </el-card>
@@ -376,12 +390,12 @@
         <el-card shadow="never">
           <template #header>
             <div style="display:flex;justify-content:space-between;align-items:center">
-              <span>v2 接口迁移</span>
+              <span>v2 / v4 接口迁移</span>
               <el-input v-model="v2Filter" placeholder="搜索接口名" size="small" style="width:180px" clearable />
             </div>
           </template>
           <div style="font-size:13px;color:#555;margin-bottom:8px">
-            v2 已创建 <b style="color:#2f6bf0">{{ v2Count }}</b> / 共 {{ v2Total }} 个接口
+            v2 已创建 <b style="color:#2f6bf0">{{ v2Count }}</b> / 共 {{ v2Total }} 个接口 · v4 已迁 <b style="color:#e6a23c">{{ v4Count }}</b> / {{ v4Total }} · 无需迁 {{ legacyCount }}
             <el-button size="small" type="primary" text style="margin-left:8px" @click="createAllV2" :loading="creatingAll">一键创建全部</el-button>
           </div>
           <el-table :data="filteredV2Apis" size="small" max-height="460">
@@ -389,6 +403,13 @@
             <el-table-column label="v2 状态" width="90">
               <template #default="{row}">
                 <el-tag :type="row.v2 ? 'success' : 'info'" size="small">{{ row.v2 ? '已创建' : '未创建' }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="v4 状态" width="100">
+              <template #default="{row}">
+                <el-tag v-if="isV4File(row.file)" type="success" size="small">V4 已迁</el-tag>
+                <el-tag v-else-if="isLegacyFile(row.file)" type="info" size="small">无需迁</el-tag>
+                <el-tag v-else type="warning" size="small">未迁</el-tag>
               </template>
             </el-table-column>
             <el-table-column label="操作" width="110">
@@ -408,7 +429,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { marked } from 'marked'
-import api, { switchApiVersion } from '@/api'
+import api, { switchApiVersion, getV4Apis } from '@/api'
 import { useMobile } from '@/composables/useMobile'
 
 const { isMobile } = useMobile()
@@ -428,6 +449,15 @@ const creatingAll = ref(false)
 const apiVer = ref('v1')
 const loadedVer = ref('v1')
 const switchingVer = ref(false)
+
+// v4（Go 引擎）迁移数据：v4Names = 已由 Go 实现的接口名集合
+const v4Names = ref([])
+const v4Count = ref(0)
+const v4Total = ref(0)
+const v4Ready = ref(false)
+// legacyNames = 调试/一次性脚本类接口（无需迁 V4）
+const legacyNames = ref([])
+const legacyCount = ref(0)
 
 // ═══════════ 版本文档（Tab1）状态 ═══════════
 const docVersions = ref(['v1', 'v2'])   // 已保存文档的版本
@@ -559,7 +589,7 @@ const loadDocVersions = async () => {
       const vs = r.data.data.versions || []
       if (vs.length) {
         docVersions.value = vs
-        docVersion.value = vs.includes(docVersion.value) ? docVersion.value : vs[vs.length - 1]
+        docVersion.value = vs[vs.length - 1]   // 默认打开最新版本文档（v4）
       }
     }
   } catch (e) { /* 后端尚未部署时静默 */ }
@@ -608,6 +638,9 @@ const saveDocs = async () => {
 
 const v2Total = computed(() => v2Apis.value.length)
 const v2Count = computed(() => v2Apis.value.filter(x => x.v2).length)
+// 某接口是否已由 V4（Go）实现：file 形如 login.php → 对应接口名 login
+const isV4File = (file) => v4Names.value.includes(String(file || '').replace(/\.php$/, ''))
+const isLegacyFile = (file) => legacyNames.value.includes(String(file || '').replace(/\.php$/, ''))
 const filteredV2Apis = computed(() => {
   const q = v2Filter.value.trim().toLowerCase()
   return q ? v2Apis.value.filter(x => x.file.toLowerCase().includes(q)) : v2Apis.value
@@ -648,9 +681,10 @@ const loadAll = async () => {
     const settled = await Promise.allSettled([
       api.get('/admin_apis.php'),
       api.get('/admin_v2api.php'),
-      api.get('/admin_api_version.php')
+      api.get('/admin_api_version.php'),
+      getV4Apis()
     ])
-    const [ar, vr, ver] = settled.map(x => (x.status === 'fulfilled' ? x.value : null))
+    const [ar, vr, ver, v4r] = settled.map(x => (x.status === 'fulfilled' ? x.value : null))
     if (ar?.data?.code === 200) {
       groups.value = ar.data.data || []
       total.value = ar.data.total || 0
@@ -662,6 +696,18 @@ const loadAll = async () => {
       apiVer.value = ver.data.data.version || 'v1'
       loadedVer.value = apiVer.value
       apiVersion.value = apiVer.value
+    }
+    if (v4r?.data?.code === 200) {
+      const d = v4r.data
+      v4Count.value = d.v4_count || 0
+      v4Total.value = d.total || 0
+      const set = []
+      const lg = []
+      ;(d.data || []).forEach(g => (g.items || []).forEach(it => { if (it.v4) set.push(it.name); else if (it.legacy) lg.push(it.name) }))
+      v4Names.value = set
+      legacyNames.value = lg
+      legacyCount.value = d.legacy_count || lg.length
+      v4Ready.value = true
     }
   } catch (e) { /* ignore */ }
   loadingAll.value = false
@@ -807,8 +853,8 @@ const openDetail = (row) => {
 const mVerSheet = ref(false)
 const mVerStep = ref('pick')   // 弹层阶段: pick=选版本, confirm=确认切换
 const mVerTarget = ref('')     // 待确认的目标版本
-const curVerSafe = computed(() => apiVer.value === 'v2' || apiVer.value === 'v3')
-const curVerLabel = computed(() => (apiVer.value === 'v3' ? 'v3（/api/v3/ Node）' : (apiVer.value === 'v2' ? 'v2（/api/v2/）' : 'v1（无版本段）')))
+const curVerSafe = computed(() => apiVer.value === 'v2' || apiVer.value === 'v3' || apiVer.value === 'v4')
+const curVerLabel = computed(() => (apiVer.value === 'v4' ? 'v4（/api/v4/ Go）' : (apiVer.value === 'v3' ? 'v3（/api/v3/ Node）' : (apiVer.value === 'v2' ? 'v2（/api/v2/）' : 'v1（无版本段）'))))
 
 const openVerSheet = () => { mVerStep.value = 'pick'; mVerSheet.value = true }
 
@@ -859,7 +905,7 @@ const onScroll = () => {
 const methodShort = (methods) => (methods && methods[0]) ? methods[0] + (methods.length > 1 ? '+' : '') : 'API'
 const v2Label = (row) => row.v2 ? 'v2 就绪' : 'v1 待迁移'
 const groupName = (g) => g || '未分组'
-const tabLabel = (t) => t === 'docs' ? '接口文档' : (t === 'docsver' ? '版本文档' : 'v2 迁移')
+const tabLabel = (t) => t === 'docs' ? '接口文档' : (t === 'docsver' ? '版本文档' : '版本迁移')
 
 // 移动端：保存当前版本文档
 const saveDocsMobile = async () => {

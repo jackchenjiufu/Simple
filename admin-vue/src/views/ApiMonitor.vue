@@ -13,7 +13,7 @@
         </div>
       </div>
       <div class="mc-tip" style="padding:8px 4px 0;color:#909399;font-size:12px">
-        每 {{ autoSec }}s 自动刷新 · 最近探测 {{ data.probed_at || '-' }}
+        每 {{ autoSec }}s 自动刷新 · 探测版本 {{ data.version || '-' }} · 最近探测 {{ data.probed_at || '-' }}
       </div>
 
       <div class="mc-list">
@@ -43,6 +43,7 @@
       <div class="header-row">
         <h2 style="margin:0">接口监控 · API 响应时间</h2>
         <div class="header-controls">
+          <span v-if="data.version" style="color:#909399;font-size:12px;margin-right:10px">探测版本 <b>{{ data.version }}</b></span>
           <span v-if="data.probed_at" style="color:#909399;font-size:12px;margin-right:8px">最近 {{ data.probed_at }}</span>
           <el-switch v-model="auto" active-text="自动刷新" size="small" style="margin-right:12px" />
           <el-button type="primary" size="small" :loading="refreshing" @click="load">立即测试</el-button>
@@ -96,7 +97,9 @@
           <template #default="{ row }">{{ fmtSize(row.size) }}</template>
         </el-table-column>
         <el-table-column prop="method" label="方法" width="80" />
-        <el-table-column prop="url" label="端点" min-width="260" show-overflow-tooltip />
+        <el-table-column prop="url" label="端点" min-width="260" show-overflow-tooltip>
+          <template #default="{ row }">{{ shortUrl(row.url) }}</template>
+        </el-table-column>
         <el-table-column prop="time" label="探测时间" width="90" />
         <el-table-column v-if="hasError" label="错误" min-width="180">
           <template #default="{ row }">{{ row.error || '' }}</template>
@@ -163,7 +166,8 @@ const fmtSize = (n) => {
   if (n > 1024) return (n / 1024).toFixed(1) + ' KB'
   return n + ' B'
 }
-const shortUrl = (u = '') => u.replace(/^.*\/api\/v2\//, '')
+// 只去掉协议+主机，保留 /api/vN/ 路径（能一眼看出探的是哪个版本）
+const shortUrl = (u = '') => String(u || '').replace(/^https?:\/\/[^/]+/, '')
 
 onMounted(() => {
   load()

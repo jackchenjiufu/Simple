@@ -121,8 +121,9 @@ export default {
 				success: (res) => {
 					if (res.statusCode === 200 && res.data && res.data.code === 200) {
 						var ver = res.data.data && res.data.data.version;
-						if (ver === 'v2') uni.setStorageSync('apiVersion', 2);
-						else if (ver === 'v1') uni.setStorageSync('apiVersion', 1);
+						// 支持 v1 / v2 / v3 / v4…：'v4' → 4（/api/v4/ 路径）
+						var m = /^v(\d+)$/.exec(String(ver || ''));
+						if (m) uni.setStorageSync('apiVersion', Number(m[1]));
 					}
 				},
 				fail: () => { /* 网络异常时保持当前版本（默认 v1） */ }

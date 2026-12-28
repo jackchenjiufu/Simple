@@ -86,6 +86,8 @@ const allMenus = [
   { name: '系统日志', icon: '📋', bg: '#f2f4f7', path: '/logs', permission: 'manage_logs' },
   { name: 'AI 审计', icon: '🤖', bg: '#eef7fa', path: '/ai-logs', permission: 'manage_logs' },
   { name: '接口监控', icon: '📡', bg: '#eaf6ff', path: '/api-monitor', permission: 'view_stats' },
+  { name: 'IOT 管理', icon: '🔌', bg: '#eef7fa', path: '/iot', permission: 'view_stats' },
+  { name: '摄像头监控', icon: '📷', bg: '#eef7fa', path: '/camera', permission: 'view_stats' },
   { name: '数据统计', icon: '📈', bg: '#e8f6f1', path: '/stats', permission: 'view_stats' },
   { name: '行为分析', icon: '🎯', bg: '#eaf6ff', path: '/behaviors', permission: 'view_stats' },
   { name: '轮播管理', icon: '🖼️', bg: '#e8f0fe', path: '/carousel', permission: 'manage_carousel' },
