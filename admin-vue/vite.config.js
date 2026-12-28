@@ -43,7 +43,7 @@ export default defineConfig({
     assetsDir: 'assets',
     // outDir 在项目根外，Vite 默认不清空导致旧哈希文件累积；显式开启清空
     emptyOutDir: true,
-    // 压缩产物，减小体积
-    minify: 'esbuild'
+    // 压缩产物，减小体积（Vite 8 使用内置 oxc 压缩器；旧值 'esbuild' 需额外安装 esbuild，干净安装后构建会失败）
+    minify: 'oxc'
   }
 })
