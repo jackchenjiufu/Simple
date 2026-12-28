@@ -369,3 +369,15 @@ const config = {
 - **前端版本开关调整**：不再用 `utils/config.js` 中静态 `apiVersion: 0` 开关，改为后端下发——`api_version.php`（公开读取）与 `admin_api_version.php`（管理员切换 v1/v2/v3，存于 `api_settings` 表）；App 启动时拉取版本写入 storage(`apiVersion`)，`utils/config.js` 的 `baseUrl` 动态拼接版本段。
 - 新增 `server/api/v2/` 下的转发文件（如 `admin_api_docs`、`admin_api_monitor`、`admin_database`、`admin_recommend`、`admin_system_config`、`get_carousels`、`recommend_images`、`site_info`、`user_behavior`）。
 
+## 后续更新（2026-12-28 阶段 3 第一批）
+
+- **v2 接口逐个重写（阶段 3）开工**：第一批 5 个高频公开接口改为真实 v2 实现（不再只是转发 v1）：
+  - `server/api/v2/get_articles.php`（文章列表：page/page_size + limit/offset 分页、顶层 `pagination`、LIKE 转义、稳定排序、独立缓存 key、异常不回传内部信息）
+  - `server/api/v2/announcements.php`（公告：GET/POST 读 + 管理写校验、分页、写后清 `announcements:*`、异常不回传内部信息）
+  - `server/api/v2/get_carousels.php`（轮播：独立实现、保留 link 字段与 URL 规范化、新增 `is_active`、分页）
+  - `server/api/v2/recommend_images.php`（推荐：独立实现、算法同 v1、limit 默认 50/上限 100 + `offset`、单次计算池上限 200）
+  - `server/api/v2/site_info.php`（站点信息：去掉请求内 DDL、300s 缓存、动态协议）
+- 新增公共工具 `server/config/ApiV2.php`（响应/分页/参数校验/错误日志）与 `server/api/v2/README.md`（v2 约定与新增步骤）；本批接口约定见该 README。`server/api/index.php` 改为在 switch 之前统一「v2 目录优先」并加资源名白名单，无 v2 文件继续 fallback v1（v1 文件保持冻结，仅 `admin_system_config.php` 补一处 `Cache::forget('site_info:*')`）。
+- 说明：方案第三阶段原举例（`content`、`user_profile`、`feed`、`overtime`）中 `user_profile` 仓库不存在、`feed` 为旧 videos 表 App 未调用，本批按「高频/关键接口优先」选择首页/文章/公告/推荐/站点信息；`content`/`overtime` 等留待下一批。
+- 阶段 3 后续：继续逐个补真实 v2 实现；v2 稳定后再给 v1 响应加 `Deprecation` 头并规划下线。
+
