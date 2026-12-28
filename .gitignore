@@ -24,11 +24,12 @@ cleanup_final.py
 *.hermes-tmp.*
 keystore/
 *.bak*
+*.tmp
 
 # ===== 2026-10-18 上传 GitHub 前补充 =====
 # 大文件 / 生成物（仓库体积）
-probe-pcb.zip
-probe-pcb/research/
+probe-pcb/
+probe-pcb*.zip
 admin-vue-dist.tar.gz
 server-node/dist/
 server-node/node_modules/
@@ -38,6 +39,9 @@ __pycache__/
 *.pyc
 *.pem
 *.jks
+*.b64
+*.zip
+uni-app-registry.json
 
 # 一次性调试脚本（含测试账号口令 / 服务器 IP）
 test_login*.js
@@ -48,3 +52,29 @@ deploy_admin_vue_pwd.js
 deploy_admin_vue_clean.js
 deploy_admin_vue_only.js
 deploy_recommend_backend.js
+
+# ===== 2026-12-28 仓库瘦身：规则对齐实际杂物 =====
+# 根目录一次性排查/调试脚本（SSH 探查、线上清理，含服务器 IP）
+/chk_*.js
+/probe_*.js
+/diag_*.js
+/t_admin.js
+/read_online*.js
+/cleanup_*.js
+/extract_dy.py
+# server-node 一次性验证/端口扫描脚本
+/server-node/verify_*.sh
+/server-node/scan_ssh.sh
+# 一次性线上库表检查脚本
+/scripts/check_data.php
+# 一次性抓取/调试产物（抖音图文提取）
+/dy_img*
+/dy_note*
+/dy_router*
+/dy_item.json
+# app-landing 落地页图标设计稿与一次性生成脚本（落地页 HTML 仍跟踪）
+/app-landing/icon/
+/app-landing/ds-*
+/app-landing/ds.ico
+/app-landing/gen_icon*.py
+/app-landing/extract_skel.py
