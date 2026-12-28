@@ -100,7 +100,7 @@ import apiConfig from '../../utils/api.js';
 
 const GH = 'https://github.com/jackchenjiufu/Simple';
 const GITEE = 'https://gitee.com/simplejiufu/simple';
-const SITE = 'http://YOUR_SERVER_IP:1010/app/';
+const SITE = 'http://139.196.185.197:1010/app/';
 
 export default {
 	data() {
