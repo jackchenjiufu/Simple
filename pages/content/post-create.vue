@@ -170,7 +170,7 @@ export default {
 				if (res && (res.code === 201 || res.code === 200)) {
 					const newId = res.data && res.data.id;
 					behavior.postPublish(newId, this.images.length);
-					uni.showToast({ title: '发布成功', icon: 'success' });
+					uni.showToast({ title: '已提交，审核通过后展示', icon: 'none' });
 					this.title = '';
 					this.content = '';
 					this.images = [];
