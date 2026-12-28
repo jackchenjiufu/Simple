@@ -32,6 +32,9 @@
 				<text class="d-time">{{ (detail.published_at || detail.created_at || '').substring(0, 16) }}</text>
 			</view>
 			<view class="d-actions">
+				<view class="act" @click="openComments">
+					<text>评论 {{ commentTotal }}</text>
+				</view>
 				<view class="act" :class="{ on: liked }" @click="toggleLike">
 					<text class="act-icon">♥</text><text>{{ likes }}</text>
 				</view>
@@ -42,6 +45,35 @@
 					<text>{{ following ? '已关注' : '关注' }}</text>
 				</view>
 				<view class="act" @click="reportContentFn"><text>举报</text></view>
+			</view>
+		</view>
+
+		<!-- 评论区弹层（PRD v1.1 §5.2：内容详情可评论、回复） -->
+		<view class="cmt-mask" v-if="showComments" @click="showComments = false">
+			<view class="cmt-panel" @click.stop>
+				<view class="cmt-head">
+					<text class="cmt-title">评论 {{ commentTotal }}</text>
+					<text class="cmt-close" @click="showComments = false">关闭</text>
+				</view>
+				<scroll-view class="cmt-list" scroll-y="true">
+					<view v-if="commentLoading && comments.length === 0" class="cmt-empty"><text>加载中...</text></view>
+					<view v-else-if="comments.length === 0" class="cmt-empty"><text>还没有评论，来说两句</text></view>
+					<view class="cmt-item" v-for="c in comments" :key="c.id">
+						<view class="cmt-line">
+							<text class="cmt-nick">{{ c.nickname }}</text>
+							<text class="cmt-time">{{ c.time || (c.created_at || '').substring(5, 16) }}</text>
+						</view>
+						<text class="cmt-text"><text v-if="c.parent_id > 0 && c.reply_to_nickname" class="cmt-at">回复 @{{ c.reply_to_nickname }}：</text>{{ c.content }}</text>
+						<view class="cmt-ops">
+							<text class="cmt-reply" @click="startReply(c)">回复</text>
+						</view>
+					</view>
+				</scroll-view>
+				<view class="cmt-bar">
+					<input class="cmt-input" v-model="commentText" :placeholder="replyTarget ? ('回复 @' + replyTarget.nickname + '：') : '说点什么…'" confirm-type="send" @confirm="sendComment" />
+					<text v-if="replyTarget" class="cmt-cancel" @click="replyTarget = null">取消</text>
+					<view class="cmt-send" @click="sendComment"><text>{{ commentSending ? '发送中' : '发送' }}</text></view>
+				</view>
 			</view>
 		</view>
 
@@ -76,6 +108,14 @@ export default {
 			following: false,
 			likes: 0,
 			myUid: 0,
+			// 评论区（comments.php type=content）
+			showComments: false,
+			comments: [],
+			commentTotal: 0,
+			commentLoading: false,
+			commentText: '',
+			commentSending: false,
+			replyTarget: null,
 
 		};
 	},
@@ -285,6 +325,7 @@ export default {
 					if (d && d.code === 200 && d.data) {
 						this.detail = d.data;
 						this.likes = d.data.likes || 0;
+						this.commentTotal = d.data.comments || 0;
 						if (!this.cardData.title && d.data.title) this.cardData.title = d.data.title;
 						if (!this.cardData.image_url) {
 							const img = d.data.image_url || (Array.isArray(d.data.images) && d.data.images[0]) || '';
@@ -343,6 +384,81 @@ export default {
 		reportContentFn() {
 			if (!this.detail || !this.detail.id) return;
 			reportApi.showReportFlow('content', this.detail.id, '这条内容').catch(() => {});
+		},
+
+		// ===== 评论区（comments.php type=content） =====
+		openComments() {
+			this.showComments = true;
+			this.loadComments(true);
+		},
+		loadComments(reset) {
+			const id = this.detail && this.detail.id;
+			if (!id || this.commentLoading) return;
+			this.commentLoading = true;
+			uni.request({
+				url: apiConfig.baseUrl + 'comments.php',
+				method: 'GET',
+				data: { type: 'content', content_id: id, page: 1, limit: 50 },
+				success: (r) => {
+					let d = r.data;
+					if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { d = null; } }
+					if (d && d.code === 200) {
+						this.comments = d.data || [];
+						if (d.total !== undefined) this.commentTotal = d.total;
+					}
+				},
+				complete: () => { this.commentLoading = false; }
+			});
+		},
+		startReply(c) {
+			if (!this.requireLogin()) return;
+			this.replyTarget = c;
+		},
+		async sendComment() {
+			if (this.commentSending) return;
+			// 1 秒防连点（PRD v1.1 §5.2）
+			if (this._lastCommentAt && Date.now() - this._lastCommentAt < 1000) return;
+			if (!this.requireLogin()) return;
+			const content = (this.commentText || '').trim();
+			if (!content) { uni.showToast({ title: '请输入评论内容', icon: 'none' }); return; }
+			if (content.length > 500) { uni.showToast({ title: '评论不能超过500字', icon: 'none' }); return; }
+			const id = this.detail && this.detail.id;
+			if (!id) return;
+			this.commentSending = true;
+			this._lastCommentAt = Date.now();
+			const payload = { type: 'content', content_id: id, content };
+			if (this.replyTarget) payload.parent_id = this.replyTarget.id;
+			try {
+				const r = await new Promise((resolve) => {
+					uni.request({
+						url: apiConfig.baseUrl + 'comments.php',
+						method: 'POST',
+						header: { 'Content-Type': 'application/json' },
+						data: payload,
+						success: (res) => {
+							let d = res.data;
+							if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { d = null; } }
+							resolve(d || {});
+						},
+						fail: () => resolve({ code: -1, message: '网络错误' })
+					});
+				});
+				if (r.code === 200) {
+					uni.showToast({ title: '评论成功', icon: 'success' });
+					behavior.commentSubmit(id, !!this.replyTarget);
+					this.commentText = '';
+					this.replyTarget = null;
+					this.loadComments(true);
+				} else if (r.code === 401) {
+					uni.showToast({ title: '登录已过期，请重新登录', icon: 'none' });
+					uni.navigateTo({ url: '/pages/auth/login' });
+				} else {
+					// 403 被拉黑 / 429 太频繁 / 400 敏感词：接口 message 直接展示
+					uni.showToast({ title: r.message || '评论失败', icon: 'none' });
+				}
+			} finally {
+				this.commentSending = false;
+			}
 		},
 
 		// 保存图片到本地
@@ -478,5 +594,26 @@ export default {
 .act { display: flex; align-items: center; gap: 6upx; padding: 10upx 24upx; border-radius: 32upx; background: rgba(255,255,255,0.08); font-size: 24upx; color: #e0e0e0; }
 .act.on { background: rgba(27,68,166,0.9); color: #ffffff; }
 .act-icon { font-size: 26upx; }
+
+/* 评论区弹层 */
+.cmt-mask { position: fixed; left: 0; right: 0; top: 0; bottom: 0; background: rgba(0,0,0,0.55); z-index: 90; display: flex; flex-direction: column; justify-content: flex-end; }
+.cmt-panel { background: #ffffff; border-radius: 24upx 24upx 0 0; max-height: 72vh; display: flex; flex-direction: column; padding-bottom: 16upx; }
+.cmt-head { display: flex; align-items: center; justify-content: space-between; padding: 24upx 28upx 16upx; border-bottom: 1px solid #f0f0f0; }
+.cmt-title { font-size: 30upx; font-weight: 600; color: #303132; }
+.cmt-close { font-size: 26upx; color: #1b44a6; }
+.cmt-list { max-height: 46vh; padding: 8upx 0; box-sizing: border-box; }
+.cmt-item { padding: 18upx 28upx; border-bottom: 1px solid #f5f5f5; }
+.cmt-line { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6upx; }
+.cmt-nick { font-size: 26upx; font-weight: 600; color: #303132; }
+.cmt-time { font-size: 22upx; color: #b0b3ba; }
+.cmt-text { display: block; font-size: 26upx; color: #374151; line-height: 1.5; }
+.cmt-at { color: #1b44a6; }
+.cmt-ops { display: flex; justify-content: flex-end; margin-top: 4upx; }
+.cmt-reply { font-size: 22upx; color: #1b44a6; padding: 4upx 8upx; }
+.cmt-empty { padding: 60upx 0; text-align: center; font-size: 24upx; color: #c0c4cc; }
+.cmt-bar { display: flex; align-items: center; padding: 16upx 24upx; border-top: 1px solid #f0f0f0; }
+.cmt-input { flex: 1; min-width: 0; height: 68upx; background: #f4f6fa; border-radius: 34upx; padding: 0 24upx; font-size: 26upx; color: #303132; }
+.cmt-cancel { font-size: 24upx; color: #909398; margin-left: 12upx; }
+.cmt-send { margin-left: 16upx; padding: 12upx 28upx; border-radius: 32upx; background: #1b44a6; color: #ffffff; font-size: 26upx; flex-shrink: 0; }
 
 </style>

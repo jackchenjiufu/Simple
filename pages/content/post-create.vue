@@ -175,7 +175,7 @@ export default {
 					this.content = '';
 					this.images = [];
 					this.tagsText = '';
-					setTimeout(() => uni.navigateBack({ delta: 1 }), 800);
+					setTimeout(() => uni.switchTab({ url: '/pages/tabbar/tabbar-1/tabbar-1' }), 800);
 				} else if (res && res.code === 401) {
 					uni.navigateTo({ url: '/pages/auth/login' });
 				} else {

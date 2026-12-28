@@ -114,6 +114,7 @@
 									</view>
 									<view class="comment-ops">
 										<text class="comment-time">{{ c.time }}</text>
+										<text class="comment-reply-btn" @click.stop="startReply(c)">回复</text>
 										<text class="comment-pin-btn" v-if="isAdminUser" @click.stop="togglePin(c)">{{ c.is_top == 1 ? '取消置顶' : '置顶' }}</text>
 										<text class="comment-report" v-if="!isMine(c.user_id)" @click.stop="reportComment(c)">举报</text>
 										<text class="comment-del" v-if="isMine(c.user_id)" @click.stop="openDeleteSheet(c)">删除</text>
@@ -1126,6 +1127,11 @@ export default {
 .comment-report {
 	font-size: 22upx;
 	color: #9ca3af;
+	padding: 4upx 8upx;
+}
+.comment-reply-btn {
+	font-size: 22upx;
+	color: #1b44a6;
 	padding: 4upx 8upx;
 }
 .comment-content {

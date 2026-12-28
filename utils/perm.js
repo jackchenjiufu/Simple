@@ -35,23 +35,13 @@ export function isSuperAdmin() {
  * 老环境不支持时静默失败，不影响其他功能。
  */
 export function applyTabPerm() {
-  const visible = isSuperAdmin();
-  try {
-    uni.setTabBarItem({
-      index: MONITOR_TAB_INDEX,
-      visible,
-      fail: () => {},
-    });
-  } catch (e) {
-    /* 忽略：低版本运行时没有 visible 参数 */
-  }
-  return visible;
+  // 监控已移入「我 → 系统监控」，tabBar 不再有监控页签；
+  // 原来按 index=2 隐藏监控 Tab 的逻辑会把新的「消息」Tab 误隐藏，这里不再操作 tabBar
+  return isSuperAdmin();
 }
 
-/** tabBar 可能还没创建好，冷启动时补一次 */
+/** 冷启动兼容入口：保持导出，不再操作 tabBar */
 export function applyTabPermTwice() {
-  applyTabPerm();
-  setTimeout(() => applyTabPerm(), 800);
   return isSuperAdmin();
 }
 
