@@ -374,3 +374,15 @@ const config = {
   - 新增 `server/config/Session.php`：`Session::start()` 在 Redis 可用时用自定义 `RedisSessionHandler` 将 PHP session 存到 `doo:session:<PHPSESSID>`（TTL 取 `REDIS_SESSION_TTL`，<=0 时用 `session.gc_maxlifetime`，每次请求续期）；Redis 未启用/扩展缺失/连接失败/运行异常时自动回退 PHP 默认文件 session。服务端 64 个 `session_start()` 调用点已统一替换为 `Session::start()`；`.env` 新增 `REDIS_SESSION`、`REDIS_SESSION_TTL`。
   - `Cache.php` 新增 `delete()` 精确删 key，`get/set/incr/forget/stats/flushAll` 增加 Redis 异常捕获降级；`stats/forget/flushAll` 保护并隐藏 `token:`、`session:` 前缀 key（后台「清空缓存」不会导致全员掉登录态，也不在列表暴露 token key）。
 
+## 后续更新（2026-12-28 阶段 3 第一批）
+
+- **v2 接口逐个重写（阶段 3）开工**：第一批 5 个高频公开接口改为真实 v2 实现（不再只是转发 v1）：
+  - `server/api/v2/get_articles.php`（文章列表：page/page_size + limit/offset 分页、顶层 `pagination`、LIKE 转义、稳定排序、独立缓存 key、异常不回传内部信息）
+  - `server/api/v2/announcements.php`（公告：GET/POST 读 + 管理写校验、分页、写后清 `announcements:*`、异常不回传内部信息）
+  - `server/api/v2/get_carousels.php`（轮播：独立实现、保留 link 字段与 URL 规范化、新增 `is_active`、分页）
+  - `server/api/v2/recommend_images.php`（推荐：独立实现、算法同 v1、limit 默认 50/上限 100 + `offset`、单次计算池上限 200）
+  - `server/api/v2/site_info.php`（站点信息：去掉请求内 DDL、300s 缓存、动态协议）
+- 新增公共工具 `server/config/ApiV2.php`（响应/分页/参数校验/错误日志）与 `server/api/v2/README.md`（v2 约定与新增步骤）；本批接口约定见该 README。`server/api/index.php` 改为在 switch 之前统一「v2 目录优先」并加资源名白名单，无 v2 文件继续 fallback v1（v1 文件保持冻结，仅 `admin_system_config.php` 补一处 `Cache::forget('site_info:*')`）。
+- 说明：方案第三阶段原举例（`content`、`user_profile`、`feed`、`overtime`）中 `user_profile` 仓库不存在、`feed` 为旧 videos 表 App 未调用，本批按「高频/关键接口优先」选择首页/文章/公告/推荐/站点信息；`content`/`overtime` 等留待下一批。
+- 阶段 3 后续：继续逐个补真实 v2 实现；v2 稳定后再给 v1 响应加 `Deprecation` 头并规划下线。
+

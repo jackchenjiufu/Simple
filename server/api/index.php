@@ -87,8 +87,21 @@ $resourceId = $segments[1] ?? null;
 // === 版本响应头（中间件链已构建、任何业务输出之前）===
 header('X-API-Version: v' . $apiVersion);
 
+// === 资源名白名单校验（只允许字母/数字/下划线，防路径穿越与畸形路由）===
+if ($resource !== '' && !preg_match('/^[A-Za-z0-9_]+$/', $resource)) {
+    http_response_code(404);
+    echo json_encode(['code' => 404, 'message' => '资源不存在: ' . $resource], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
 // === 路由分发 ===
 try {
+// API 版本 >= 2 且 v2/<resource>.php 存在时，优先加载 v2 真实实现（对所有资源生效，
+// 包括下方 switch 里的 RESTful 路由与文件路由）；没有 v2 文件的接口继续走 v1 fallback。
+$v2File = ($apiVersion >= 2 && $resource !== '') ? __DIR__ . '/v2/' . $resource . '.php' : '';
+if ($v2File !== '' && is_file($v2File)) {
+    require $v2File;
+} else {
 switch ($resource) {
     // ── RESTful 路由（已有 Service 层的核心模块）──
     case 'auth':
@@ -206,13 +219,7 @@ switch ($resource) {
     case 'admin_api_version':
     case 'system_cache':
         $file = __DIR__ . '/' . $resource . '.php';
-        // API 版本 >= 2 且 v2/ 目录存在同名文件时，优先 require v2 版本；否则回退根目录原文件
-        if ($apiVersion >= 2) {
-            $v2File = __DIR__ . '/v2/' . $resource . '.php';
-            if (file_exists($v2File)) {
-                $file = $v2File;
-            }
-        }
+        // v2 优先已在 switch 之前统一处理（见上方 $v2File），此处为 v1 fallback
         if (file_exists($file)) {
             require $file;
         } else {
@@ -224,15 +231,9 @@ switch ($resource) {
     default:
         // ── 透明分发：任何未显式路由的 *.php 接口，按文件存在直接 require ──
         // 消除「switch 白名单漏收 → 404」的隐患：
-        // 只要 api/x.php（v2 请求且 v2/x.php 存在则优先）在磁盘上，就透明放行。
+        // 只要 api/x.php 在磁盘上，就透明放行（v2 优先已在 switch 之前统一处理）。
         // 这使 nginx 重写进本引擎后，所有现存/新增接口都不会被 default 吞掉。
         $file = __DIR__ . '/' . $resource . '.php';
-        if ($apiVersion >= 2) {
-            $v2File = __DIR__ . '/v2/' . $resource . '.php';
-            if (is_file($v2File)) {
-                $file = $v2File;
-            }
-        }
         if (is_file($file)) {
             require $file;
         } else {
@@ -243,6 +244,7 @@ switch ($resource) {
             ], JSON_UNESCAPED_UNICODE);
         }
         break;
+}
 }
 } catch (Throwable $e) {
     // 统一兜底：处理器内未捕获的异常/错误 → JSON 500（细节仅在调试模式暴露）
