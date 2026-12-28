@@ -7,7 +7,8 @@
  * GET  action=groups    → 相似图片组（算法 pHash 分类识别结果 + 组内两两相似度）
  * POST action=toggle    → 切换内容推荐状态（content.recommended 0/1）
  */
-session_start();
+require_once __DIR__ . '/../config/Session.php';
+Session::start();
 header("Content-Type: application/json; charset=UTF-8");
 header("Access-Control-Allow-Methods: GET, POST, OPTIONS");
 header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With");

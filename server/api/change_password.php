@@ -10,7 +10,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     exit;
 }
 
-session_start();
+require_once __DIR__ . '/../config/Session.php';
+Session::start();
 
 // 从session获取当前用户ID（唯一可信来源）
 $user_id = isset($_SESSION['user_id']) ? $_SESSION['user_id'] : null;
@@ -23,6 +24,7 @@ if (empty($user_id)) {
 
 include_once __DIR__ . '/../config/Database.php';
 require_once __DIR__ . '/../config/RateLimiter.php';
+require_once __DIR__ . '/../config/TokenAuth.php';
 
 $database = new Database();
 $db = $database->getConnection();
@@ -64,6 +66,8 @@ if (!$row) {
         $stmt->bindParam(":user_id", $user_id);
 
         if ($stmt->execute()) {
+            // 改密后失效该用户 token 缓存（避免旧登录态继续命中缓存）
+            TokenAuth::forgetUserToken($db, $user_id);
             http_response_code(200);
             echo json_encode(array("message" => "密码修改成功", "code" => 200));
         } else {

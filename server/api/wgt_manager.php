@@ -8,7 +8,8 @@
 header('Content-Type: application/json; charset=utf-8');
 
 // 认证
-session_start();
+require_once __DIR__ . '/../config/Session.php';
+Session::start();
 require_once __DIR__ . '/admin_auth.php';
 checkAdminAuth();
 

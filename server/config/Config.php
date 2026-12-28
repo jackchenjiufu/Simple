@@ -111,7 +111,11 @@ class Config {
                 'port' => (int)self::env('REDIS_PORT', 6379),
                 'password' => self::env('REDIS_PASSWORD', ''),
                 'db' => (int)self::env('REDIS_DB', 0),
-                'prefix' => self::env('REDIS_PREFIX', 'doo:')
+                'prefix' => self::env('REDIS_PREFIX', 'doo:'),
+                // PHP session 迁 Redis 开关（默认开；Redis 不可用时自动回退默认文件 session）
+                'session' => self::env('REDIS_SESSION', 'true') === 'true',
+                // Session Redis TTL（秒）；<=0 时取 php.ini 的 session.gc_maxlifetime（默认 1440）
+                'session_ttl' => (int)self::env('REDIS_SESSION_TTL', 0)
             ],
             'security' => [
                 // 反向代理 IP 白名单（逗号分隔）。为空时直接使用 REMOTE_ADDR，

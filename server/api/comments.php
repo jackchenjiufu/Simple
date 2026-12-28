@@ -15,6 +15,7 @@
 require_once __DIR__ . '/cors_headers.php';
 require_once __DIR__ . '/../config/Database.php';
 require_once __DIR__ . '/../config/RateLimiter.php';
+require_once __DIR__ . '/../config/TokenAuth.php';
 
 header("Content-Type: application/json; charset=UTF-8");
 header("Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS");
@@ -37,16 +38,15 @@ function authenticateUser($db) {
     $headers = function_exists('getallheaders') ? getallheaders() : array();
     $auth = isset($headers['Authorization']) ? $headers['Authorization'] : '';
     if (preg_match('/Bearer\s+(\S+)/i', $auth, $m)) {
-        $stmt = $db->prepare("SELECT id FROM users WHERE auth_token = ? LIMIT 1");
-        $stmt->execute(array($m[1]));
-        $row = $stmt->fetch(PDO::FETCH_ASSOC);
-        if ($row) {
-            return (int)$row['id'];
+        $tokenUser = TokenAuth::findUserByToken($db, $m[1]);
+        if ($tokenUser) {
+            return (int)$tokenUser['id'];
         }
     }
     // 2. Session（Web 端）
     if (session_status() === PHP_SESSION_NONE) {
-        session_start();
+        require_once __DIR__ . '/../config/Session.php';
+        Session::start();
     }
     if (!empty($_SESSION['user_id'])) {
         return (int)$_SESSION['user_id'];

@@ -6,7 +6,8 @@
  * DELETE: 删除评论（连带子评论）
  */
 
-session_start();
+require_once __DIR__ . '/../config/Session.php';
+Session::start();
 require_once __DIR__ . "/cors_headers.php";
 require_once __DIR__ . '/admin_auth.php';
 

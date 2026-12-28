@@ -9,7 +9,8 @@
  *   POST action=delete      删除单条行为记录
  *   POST action=clear_user  清空某用户全部行为
  */
-session_start();
+require_once __DIR__ . '/../config/Session.php';
+Session::start();
 require_once __DIR__ . '/cors_headers.php';
 require_once __DIR__ . '/admin_auth.php';
 checkAdminAuth();

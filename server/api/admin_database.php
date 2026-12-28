@@ -9,7 +9,8 @@
  *
  * 安全：table 名白名单正则；SQL 单语句限制（禁止多语句）；写操作需显式确认；长度限制
  */
-session_start();
+require_once __DIR__ . '/../config/Session.php';
+Session::start();
 header("Content-Type: application/json; charset=UTF-8");
 header("Access-Control-Allow-Methods: GET, POST, OPTIONS");
 header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With");

@@ -4,6 +4,8 @@
  * 处理用户认证和权限验证
  */
 require_once __DIR__ . '/Middleware.php';
+require_once __DIR__ . '/../config/Database.php';
+require_once __DIR__ . '/../config/TokenAuth.php';
 
 class AuthMiddleware extends Middleware {
     /**
@@ -38,32 +40,38 @@ class AuthMiddleware extends Middleware {
      */
     private function validateToken($authHeader) {
         // 提取令牌
-        $token = str_replace('Bearer ', '', $authHeader);
-        
+        $token = trim(str_replace('Bearer ', '', $authHeader));
+
         // 检查令牌是否存在且不为空
         if (empty($token)) {
             return false;
         }
-        
+
         // 验证令牌格式（简单检查）
         if (!preg_match('/^[a-f0-9]{32,}$/', $token)) {
             return false;
         }
-        
-        // 这里可以实现更复杂的令牌验证逻辑
-        // 例如：
-        // 1. 从数据库或缓存中查询令牌
-        // 2. 检查令牌是否过期
-        // 3. 验证令牌签名
-        
-        // 临时实现：检查session中的token
+
+        // 1) Web 端：比对 session 中的 token
         if (isset($_SESSION['token']) && $_SESSION['token'] === $token) {
             return true;
         }
-        
-        // 如果没有session token，可以添加数据库验证逻辑
-        // 例如：$this->validateTokenInDatabase($token);
-        
+
+        // 2) App 端：按 users.auth_token 校验（Redis 缓存优先，未命中/Redis 不可用查库）
+        try {
+            $db = $this->db ? $this->db : (new Database())->getConnection();
+            $user = TokenAuth::findUserByToken($db, $token);
+            if ($user) {
+                if (session_status() === PHP_SESSION_ACTIVE && !isset($_SESSION['user_id'])) {
+                    $_SESSION['user_id'] = (int)$user['id'];
+                    $_SESSION['username'] = isset($user['username']) ? $user['username'] : '';
+                }
+                return true;
+            }
+        } catch (Throwable $e) {
+            // 数据库/Redis 异常按校验失败处理
+        }
+
         return false;
     }
     

@@ -11,6 +11,7 @@ header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-W
 // 引入配置与数据库连接类
 require_once __DIR__ . '/../config/Config.php';
 include_once __DIR__ . '/../config/Database.php';
+require_once __DIR__ . '/../config/TokenAuth.php';
 
 try {
     // 检查请求方法
@@ -130,7 +131,10 @@ try {
     $db = $database->getConnection();
     
     // 从会话获取用户ID（兼容普通用户与后台管理员）
-    if (session_status() === PHP_SESSION_NONE) session_start();
+    if (session_status() === PHP_SESSION_NONE) {
+        require_once __DIR__ . '/../config/Session.php';
+        Session::start();
+    }
     $userId = isset($_SESSION['user_id']) ? $_SESSION['user_id'] : null;
     if (!$userId && isset($_SESSION['admin_id'])) {
         $userId = $_SESSION['admin_id'];
@@ -148,17 +152,11 @@ try {
             $tokenValid = true;
             $userId = $uid > 0 ? $uid : 0;
         } elseif (is_string($tk) && strlen($tk) === 64 && ctype_xdigit($tk)) {
-            if ($uid > 0) {
-                $chk = $db->prepare("SELECT id FROM users WHERE id = ? AND auth_token = ?");
-                $chk->execute(array($uid, $tk));
-                $row = $chk->fetch(PDO::FETCH_ASSOC);
-                if ($row) $userId = (int)$row['id'];
-            }
-            if (!$userId) {
-                $chk = $db->prepare("SELECT id FROM users WHERE auth_token = ?");
-                $chk->execute(array($tk));
-                $row = $chk->fetch(PDO::FETCH_ASSOC);
-                if ($row) $userId = (int)$row['id'];
+            // token → 用户走 TokenAuth（Redis 缓存优先，未命中/Redis 不可用查库）
+            // 与原有逻辑等价：token 有效即以 token 所属用户为准（uid 匹配时两者相同）
+            $tokenUser = TokenAuth::findUserByToken($db, $tk);
+            if ($tokenUser) {
+                $userId = (int)$tokenUser['id'];
             }
             $tokenValid = $userId > 0;
         }

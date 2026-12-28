@@ -30,7 +30,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // 管理端写操作：统一 RBAC 鉴权
-    session_start();
+    require_once __DIR__ . '/../config/Session.php';
+    Session::start();
     require_once __DIR__ . '/admin_auth.php';
     checkAdminAuth("manage_splash");
     $input = json_decode(file_get_contents("php://input"), true);

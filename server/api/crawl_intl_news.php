@@ -25,7 +25,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 }
 
 // 管理员鉴权（手动触发热搜需要管理员权限）
-session_start();
+require_once __DIR__ . '/../config/Session.php';
+Session::start();
 require_once __DIR__ . '/admin_auth.php';
 checkAdminAuth();
 
