@@ -19,7 +19,7 @@
           </div>
           <div class="mc-stat" style="background:#fff;border-radius:12px;padding:12px;box-shadow:0 1px 6px rgba(0,0,0,.04)">
             <div class="mc-stat-num" style="font-size:22px;font-weight:700;color:#2f6bf0">{{ overview?.ctr ?? '-' }}%</div>
-            <div class="mc-stat-label" style="font-size:12px;color:#909399;margin-top:4px">点击率 CTR（点击 / 曝光）</div>
+            <div class="mc-stat-label" style="font-size:12px;color:#909399;margin-top:4px">点击率 CTR（点击 / {{ overview?.ctr_basis === 'page_view' ? '页面浏览' : '推荐曝光' }}）</div>
           </div>
           <div class="mc-stat" style="background:#fff;border-radius:12px;padding:12px;box-shadow:0 1px 6px rgba(0,0,0,.04)">
             <div class="mc-stat-num" style="font-size:22px;font-weight:700;color:#222a47">{{ overview?.behavior_count?.toLocaleString() ?? '-' }}</div>
@@ -37,7 +37,9 @@
           <div class="mc-meta" style="line-height:2.1;margin-top:2px">
             <div><span style="color:#999">公式：</span><code>{{ overview?.algorithm?.weights }}</code></div>
             <div><span style="color:#999">行为：</span>{{ overview?.algorithm?.behavior_weights }}</div>
-            <div><span style="color:#999">衰减：</span>{{ overview?.algorithm?.decay_days }} 天半衰 · 打散 ≤ {{ overview?.algorithm?.mmr_limit }} 条</div>
+            <div><span style="color:#999">衰减：</span>{{ overview?.algorithm?.decay_days }} 天指数衰减</div>
+            <div><span style="color:#999">冷启动：</span>{{ overview?.algorithm?.freshness || '近 7 天新内容加权' }}</div>
+            <div><span style="color:#999">多样性：</span>{{ overview?.algorithm?.diversity || '类别配额探索 + 同源去重' }}</div>
             <div><span style="color:#999">行为点击 / 浏览 / 停留 / 曝光：</span>{{ overview?.behavior?.content_click ?? 0 }} / {{ overview?.behavior?.page_view ?? 0 }} / {{ overview?.behavior?.page_stay ?? 0 }} / {{ overview?.behavior?.rec_view ?? 0 }}</div>
           </div>
         </div>
@@ -98,8 +100,18 @@
             <input v-model="algo.w_view" type="number" step="0.5" min="0" max="10" placeholder="1" />
           </div>
           <div class="mc-form-row">
-            <label>时间衰减天数 <span class="mc-hint">行为权重按天数半衰衰减，1~180</span></label>
+            <label>时间衰减天数 <span class="mc-hint">行为权重按 exp(-天数/该值) 衰减，1~180</span></label>
             <input v-model="algo.decay_days" type="number" min="1" max="180" step="5" placeholder="30" />
+          </div>
+
+          <div class="mc-form-group">内容冷启动（新鲜度加权）</div>
+          <div class="mc-form-row">
+            <label>新鲜期天数 <span class="mc-hint">发布多少天内享新鲜度加权，1~30</span></label>
+            <input v-model="algo.fresh_days" type="number" min="1" max="30" step="1" placeholder="7" />
+          </div>
+          <div class="mc-form-row">
+            <label>新鲜度加权比例 <span class="mc-hint">新内容最高加分比例，随天数线性衰减到 0，0~1</span></label>
+            <input v-model="algo.fresh_boost" type="number" min="0" max="1" step="0.05" placeholder="0.15" />
           </div>
 
           <div class="mc-actions">
@@ -258,7 +270,7 @@
         <el-card shadow="never">
           <div style="font-size:12px;color:#909399">点击行为</div>
           <div style="margin-top:6px;font-size:20px;font-weight:700;color:#222a47">{{ overview?.behavior_count?.toLocaleString() ?? '-' }}</div>
-          <div style="font-size:12px;color:#909399">次 content_click</div>
+          <div style="font-size:12px;color:#909399">次行为（点击/浏览/停留/曝光）</div>
         </el-card>
       </el-col>
       <el-col :span="6">
@@ -272,7 +284,7 @@
         <el-card shadow="never">
           <div style="font-size:12px;color:#909399">点击率 CTR</div>
           <div style="margin-top:6px;font-size:20px;font-weight:700;color:#2f6bf0">{{ overview?.ctr ?? '-' }}%</div>
-          <div style="font-size:12px;color:#909399">点击 / 曝光</div>
+          <div style="font-size:12px;color:#909399">点击 / {{ overview?.ctr_basis === 'page_view' ? '页面浏览' : '推荐曝光' }}</div>
         </el-card>
       </el-col>
     </el-row>
@@ -287,7 +299,9 @@
           <div style="font-size:13px;color:#555;line-height:2.2">
             <div><span style="color:#999;display:inline-block;width:100px">算法公式</span><code>{{ overview?.algorithm?.weights }}</code></div>
             <div><span style="color:#999;display:inline-block;width:100px">行为权重</span>{{ overview?.algorithm?.behavior_weights }}</div>
-            <div><span style="color:#999;display:inline-block;width:100px">时间衰减</span>{{ overview?.algorithm?.decay_days }} 天半衰 · 分类打散 ≤ {{ overview?.algorithm?.mmr_limit }} 条</div>
+            <div><span style="color:#999;display:inline-block;width:100px">时间衰减</span>{{ overview?.algorithm?.decay_days }} 天指数衰减 exp(-天数/{{ overview?.algorithm?.decay_days }})</div>
+            <div><span style="color:#999;display:inline-block;width:100px">内容冷启动</span>{{ overview?.algorithm?.freshness || '近 7 天新内容加权' }}</div>
+            <div><span style="color:#999;display:inline-block;width:100px">多样性</span>{{ overview?.algorithm?.diversity || '类别配额探索 + 同源去重' }}</div>
           </div>
         </el-col>
         <el-col :span="12">
@@ -332,6 +346,11 @@
           <el-col :span="6"><el-form-item label="停留上限"><el-input-number v-model="algo.w_stay_max" :min="1" :max="20" :step="1" style="width:100%" /></el-form-item></el-col>
           <el-col :span="6"><el-form-item label="浏览权重"><el-input-number v-model="algo.w_view" :min="0" :max="10" :step="0.5" :precision="1" style="width:100%" /></el-form-item></el-col>
           <el-col :span="6"><el-form-item label="衰减天数"><el-input-number v-model="algo.decay_days" :min="1" :max="180" :step="5" style="width:100%" /></el-form-item></el-col>
+        </el-row>
+        <el-divider content-position="left" style="margin:0 0 10px">内容冷启动（近 N 天新内容新鲜度加权）</el-divider>
+        <el-row :gutter="16">
+          <el-col :span="6"><el-form-item label="新鲜期天数"><el-input-number v-model="algo.fresh_days" :min="1" :max="30" :step="1" style="width:100%" /></el-form-item></el-col>
+          <el-col :span="6"><el-form-item label="新鲜度加权"><el-input-number v-model="algo.fresh_boost" :min="0" :max="1" :step="0.05" :precision="2" style="width:100%" /></el-form-item></el-col>
         </el-row>
         <div style="font-size:12px;color:#909399;margin-top:4px">
           保存后推荐缓存自动清空，下一次请求立即按新参数出结果。当前公式：
@@ -578,7 +597,8 @@ const tagging = ref(0)
 const algo = ref({
   w_cb: 0.4, w_cf: 0.2, w_itemcf: 0.2, w_hot: 0.2,
   explore_cold: 0.5, explore_grow: 0.35, explore_mature: 0.2,
-  total_need: 50, w_click: 10, w_stay_max: 5, w_view: 1, decay_days: 30
+  total_need: 50, w_click: 10, w_stay_max: 5, w_view: 1, decay_days: 30,
+  fresh_days: 7, fresh_boost: 0.15
 })
 const algoLoading = ref(false)
 const savingAlgo = ref(false)
