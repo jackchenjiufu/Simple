@@ -5,7 +5,9 @@
   "description": "DOO V3 Node backend (NestJS)",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "start:prod": "node dist/main.js"
+    "start:prod": "node dist/main.js",
+    "pretest": "npm run build",
+    "test": "node --test test/env.test.js test/level.test.js test/response.test.js"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.15",
