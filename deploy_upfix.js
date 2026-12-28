@@ -2,9 +2,9 @@
 const { Client } = require('ssh2');
 const fs = require('fs');
 const path = require('path');
-const HOST = '139.196.185.197';
+const HOST = process.env.DEPLOY_HOST || 'YOUR_SERVER_IP';
 const KEY = process.env.USERPROFILE + '/.ssh/claude.pem';
-const REMOTE_ROOT = '/www/wwwroot/139.196.185.197_7070/doo';
+const REMOTE_ROOT = process.env.DEPLOY_ROOT || `/www/wwwroot/${HOST}_7070/doo`;
 const conn = new Client();
 conn.on('ready', () => {
   console.log('SSH connected');
@@ -19,7 +19,7 @@ conn.on('ready', () => {
         'php -l server/api/upload_image.php',
         'TK=$(grep -E "^ADMIN_TOKEN" server/config/.env | head -1 | cut -d= -f2)',
         // 生成 1x1 测试 png
-        "php -r 'file_put_contents("/tmp/test_upload.png", base64_decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="));'",
+        "php -r 'file_put_contents(\"/tmp/test_upload.png\", base64_decode(\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==\"));'",
         'echo "--- 上传测试（X-Admin-Token 头）---"',
         'curl -s -m 15 -X POST -H "X-Admin-Token: $TK" -F "image=@/tmp/test_upload.png" -F "title=test" -F "author=admin" "http://127.0.0.1:7070/doo/server/api/upload_image.php" | head -c 250',
         'echo ""',

@@ -6,9 +6,9 @@ const { Client } = require('ssh2');
 const fs = require('fs');
 const path = require('path');
 
-const HOST = '139.196.185.197';
+const HOST = process.env.DEPLOY_HOST || 'YOUR_SERVER_IP';
 const KEY = process.env.USERPROFILE + '/.ssh/claude.pem';
-const REMOTE_ROOT = '/www/wwwroot/139.196.185.197_7070/doo';
+const REMOTE_ROOT = process.env.DEPLOY_ROOT || `/www/wwwroot/${HOST}_7070/doo`;
 
 // 版本号：优先命令行参数，否则读 manifest.json
 const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, 'manifest.json'), 'utf-8'));

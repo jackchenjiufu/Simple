@@ -40,7 +40,7 @@ const SKIP_DEV = /^(lo|docker|veth|br-|virbr|tap|tun|vnet)/i;
 
 /** 告警图片落盘目录（nginx 直接对外，路径与 DOO 的 uploads 同源） */
 const UPLOAD_DIR =
-  process.env.HUB_UPLOAD_DIR || '/www/wwwroot/139.196.185.197_7070/doo/server/uploads/hub';
+  process.env.HUB_UPLOAD_DIR || '/www/wwwroot/YOUR_SERVER_IP_7070/doo/server/uploads/hub';
 /** 对外可访问的图片路径前缀 */
 const UPLOAD_WEB = process.env.HUB_UPLOAD_WEB || '/doo/server/uploads/hub';
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;

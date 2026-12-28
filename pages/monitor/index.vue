@@ -1442,7 +1442,7 @@ const dashHosts = computed(() => (dashData.value && Array.isArray(dashData.value
 
 /** 仪表板主机名 → 对应 IP：优先后端探测到的真实内网 IP（h.ip），探测不到用兜底表 */
 const HOST_IP = {
-  '上海服务器': '139.196.185.197',
+  '上海服务器': 'YOUR_SERVER_IP',
   '本地服务器': '192.168.1.32',
   '盒子H68k': '192.168.2.31'
 };

@@ -11,8 +11,8 @@
 set -euo pipefail
 
 REL_PORT=2341
-REL_HOST=root@139.196.185.197
-DL_DIR=/www/wwwroot/139.196.185.197_7070/doo/server/downloads
+REL_HOST=root@${DEPLOY_HOST:-YOUR_SERVER_IP}
+DL_DIR=/www/wwwroot/${DEPLOY_HOST:-YOUR_SERVER_IP}_7070/doo/server/downloads
 LAN_PORT=3333
 LAN_KEY=/root/.ssh/box_backup_ed25519
 

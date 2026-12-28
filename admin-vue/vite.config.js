@@ -33,7 +33,7 @@ export default defineConfig({
     proxy: {
       // 只代理 API 前缀，避免吞掉 base 路径 /doo/admin-vue/（页面本身）
       '/doo/server/api': {
-        target: 'http://139.196.185.197:7070',
+        target: process.env.VITE_API_TARGET || 'http://YOUR_SERVER_IP:7070',
         changeOrigin: true
       }
     }

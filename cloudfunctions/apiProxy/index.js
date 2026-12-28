@@ -1,7 +1,7 @@
 /**
  * apiProxy —— 小程序云函数代理
  *
- * 作用：小程序真机/体验版无法请求未备案 + 无 HTTPS 的地址（http://139.196.185.197:7070），
+ * 作用：小程序真机/体验版无法请求未备案 + 无 HTTPS 的地址（http://YOUR_SERVER_IP:7070），
  *      但 wx.cloud.callFunction 不受业务域名白名单限制，故由云函数代为请求后端并回传结果。
  *
  * 调用方：utils/request.js 里的全局 uni.request 拦截（#ifdef MP-WEIXIN）
@@ -15,6 +15,9 @@ cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV })
 const http = require('http')
 const https = require('https')
 const { URL } = require('url')
+
+// 允许代理的目标主机（通过云函数环境变量 ALLOWED_HOST 配置，默认为占位符）
+const ALLOWED_HOST = process.env.ALLOWED_HOST || 'YOUR_SERVER_IP'
 
 /**
  * 向目标地址发一次请求
@@ -69,7 +72,7 @@ exports.main = async (event = {}) => {
     return { statusCode: 0, error: 'missing url' }
   }
   // 只允许代理到自己的后端，避免被当成公开代理滥用
-  if (url.indexOf('139.196.185.197') === -1 && url.indexOf('127.0.0.1') === -1) {
+  if (url.indexOf(ALLOWED_HOST) === -1 && url.indexOf('127.0.0.1') === -1) {
     return { statusCode: 0, error: 'forbidden host' }
   }
 
