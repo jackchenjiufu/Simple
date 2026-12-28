@@ -201,3 +201,38 @@ PORT=9000 node server.js    # 指定端口
 ## License
 
 ISC（见 `LICENSE`）
+
+---
+
+## 更新记录：2.9.5 → 2.9.6（2026-12-28）
+
+> 同一天内多轮热更新（wgt）落地，APK 版本仍为 **2.9.6 / 594**；wgt 版本号为「APK 版本.构建时分」（如 `2.9.6.2228`）。
+
+### App（uni-app）
+- **首页**：恢复原推荐流 `recommend_images.php?user_id=`（登录个性化、未登录热门兜底，卡片带 `source_name` / `published_at`）；去掉「智能体」页与入口（首页顶部只留「首页 / 文章」）。
+- **发现页**：来源增至 **11 个**（微博、头条、知乎、小红书、HackerNews、国际新闻、抖音、36氪、掘金、少数派、B站）；按源搜索（服务端 `get_articles.php?keyword=`）；来源色块、来源·日期·评论数、切源保位置。
+- **热榜条目详情页**（新页 `pages/content/hot-item.vue`）：读 `hot_item.php`，展示摘要 / readability 正文（`content`，OpenAPI v1.0.7）/ 首图 / 原文按钮 / 同榜其他条目；无正文回退摘要，无链接走站内搜索。
+- **文章详情**：顶部「来源胶囊 · 时间」，热榜榜单改卡片（序号、标题、热度、「看原文」），正文清理与图片懒加载，底部「同源更多」；直链 `?id=` 可按 id 翻页扫描 4 类（含公告）。
+- **发帖**：「我」页去掉工时入口改为「发布视频」（`upload.php` ≤200MB / ≤5 分钟、`content.php?type=video`），支持图文/纯文字/视频。
+- **安全与体验**：`DOMPurify` 对正文 HTML 白名单净化（外链 `rel="nofollow noopener"`）；正文图片点击 `uni.previewImage` 看大图；检查更新页支持 `hotUpdate`（iOS 手检会显示可安装的热更新）。
+- **关于我们**：版本号回到 2.9.6，文案改「内容、热点、视频，一个 App」。
+
+### 管理后台（admin-vue）
+- **系统监控页**（`/system-monitor`，超管可见）：概览、主机指标、服务探测表、告警列表、主机详情；30s 自动刷新 / 立即探测。
+- **服务管理**：服务探测右上「管理」可新增 / 编辑 / 探测 / 删除 / 停用启用（`hub_services`，http 或 tcp 探活）。
+- **版本管理**：安卓 / iOS 分平台切换与过滤；上传支持 `platform`、`force_update`、4 段版本号；iOS 只能选 WGT（整包 ipa 走 `downloads/doo_ios_*.ipa`）。
+- 监控接口鉴权用 `monitor_token`（super_admin 的 `users.auth_token`），网页后台自动换取并 401 重试一次。
+
+### 服务端（PHP v1 / Nest monitor）
+- 新接口：`hot_item.php`（热榜条目摘要/正文/首图，表 `hot_item_details`，cron `35 8 * * *`）、`notifications.php`、`content_likes.php`、`content_collections.php`、`follows.php`、`reports.php`、`user_blocks.php`。
+- `check_update.php`：安卓 ≥2.9.5 且 wgt 更新时优先热更（`hasUpdate=false`）；iOS 只发 `platform='ios'` 的 wgt 且加 **2.9.6 版本门槛**；`hotUpdate` 单独返回。
+- `get_versions.php` 返回全部版本行（含 `platform`、`update_type`、`force_update`）；`upload_version.php` 支持 `platform` / `force_update` / 4 段版本号与 `app_wgt_ios_v…` 文件名。
+- `admin_auth.php`：全局 `ADMIN_TOKEN` 不再被误当作用户级 `auth_token`；`admin_my_permissions.php` 为超管返回 `monitor_token`；`admin_login.php` 同样返回 `monitor_token`。
+- **RSSHub 扩源**：simpleos 上 docker 跑 RSSHub（国内镜像 `docker.1ms.run/diygod/rsshub`），经 `tunnel-139-rsshub.service` 暴露到 `139:127.0.0.1:1200`；`api/crawl_rsshub.php?source=36kr|juejin|sspai|bilibili` 抓取写 `articles`（`category` 用源名：36氪 / 掘金 / 少数派 / B站），cron `10 12,16 * * *`。
+- **readability**：`server/lib/readability/`（fivefilters/readability.php v3.1.0），`hot_item_details.content` 存净化正文 HTML；图片转存 `uploads/hot/`。
+- Nest monitor（`server-node` / 139 `/www/server/doo-node-v3-src`）：`POST /services`、`PUT /services/:id`、`DELETE /services/:id`、`POST /services/:id/probe`；`GET /services` 默认返回全部（`?all=0` 只看启用中）。
+
+### 发布与运维
+- Android：APK 2.9.6/594（`downloads/app_v2_9_6.apk`）+ wgt（`platform=''`）；iOS：未签名 ipa（`downloads/doo_ios_2.9.6_unsigned.ipa`，`/dl/DOO-2.9.6-ios-unsigned.ipa`）+ wgt（`platform='ios'`，compilerVersion 5.24）。
+- 官网 `/app/` 版本接口已同步 2.9.6（apk、ios_url 指向新 ipa，更新日志只列 APK 版本）。
+- 内网下载 `/opt/dl/` 同步 apk 与 wgt。
