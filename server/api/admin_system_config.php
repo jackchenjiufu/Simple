@@ -110,6 +110,9 @@ try {
             writeSetting($db, 'site_name', $name);
             writeSetting($db, 'site_desc', $desc);
             writeSetting($db, 'logo_url', $logo);
+            // v2/site_info.php 带 300s 缓存：站点信息变更后立即失效（不影响 v1 行为）
+            require_once __DIR__ . '/../config/Cache.php';
+            Cache::forget('site_info:*');
             echo json_encode(array('code' => 200, 'message' => '站点信息已保存'), JSON_UNESCAPED_UNICODE);
         } else {
             echo json_encode(array('code' => 200, 'message' => '成功', 'data' => array(
