@@ -43,6 +43,7 @@
 <script>
 import chatApi from '../../utils/chat-api.js';
 import config from '../../utils/config.js';
+import ws from '../../utils/ws.js';
 
 export default {
 	data() {
@@ -53,6 +54,8 @@ export default {
 			refreshing: false,
 			myUserId: 0,
 			pollTimer: null,
+			wsUnsub: null,
+			refreshTimer: null,
 		};
 	},
 	onLoad() {
@@ -60,16 +63,40 @@ export default {
 		this.statusBarHeight = info.statusBarHeight || 0;
 		this.myUserId = uni.getStorageSync('userId') || 0;
 		this.loadData(true);
-		this.pollTimer = setInterval(() => this.loadData(false), 10000);
+		// 接入 WebSocket 推送：收到新消息即时刷新未读/最后一条消息
+		this.wsUnsub = ws.onMessage((msg) => this.onWsMessage(msg));
+		ws.connect();
+		// 10s 轮询保留作为 WebSocket 未连接时的降级兜底
+		this.pollTimer = setInterval(() => {
+			if (ws.isConnected()) return;
+			this.loadData(false);
+		}, 10000);
 	},
 	onShow() {
+		ws.connect();
 		this.loadData(false);
 	},
 	onUnload() {
 		if (this.pollTimer) clearInterval(this.pollTimer);
+		if (this.refreshTimer) { clearTimeout(this.refreshTimer); this.refreshTimer = null; }
+		if (this.wsUnsub) { this.wsUnsub(); this.wsUnsub = null; }
 	},
 	methods: {
 		goBack() { uni.navigateBack(); },
+		// WebSocket 推送：任意新私聊消息都刷新会话列表（未读数/最后消息）
+		onWsMessage(msg) {
+			if (!msg) return;
+			if (msg.type === 'message' || msg.type === 'open') {
+				this.scheduleRefresh();
+			}
+		},
+		scheduleRefresh() {
+			if (this.refreshTimer) return;
+			this.refreshTimer = setTimeout(() => {
+				this.refreshTimer = null;
+				this.loadData(false);
+			}, 300);
+		},
 		// 图片 URL 补全
 		fixUrl(url) {
 			if (!url) return '';

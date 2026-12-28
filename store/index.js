@@ -1,5 +1,6 @@
 // #ifdef VUE3
 import { createStore } from 'vuex'
+import ws from '../utils/ws.js'
 
 /**
  * 用户登录态模块
@@ -35,6 +36,8 @@ const user = {
       uni.removeStorageSync('adminToken')
       uni.removeStorageSync('adminUid')
       uni.removeStorageSync('admin_uid')
+      // 断开已鉴权的 WebSocket 连接，避免退出登录后继续收到推送
+      ws.disconnect()
     }
   },
   actions: {
@@ -43,6 +46,8 @@ const user = {
      * @param {object} payload { token, userInfo }
      */
     login({ commit }, { token, userInfo }) {
+      // 重新登录后清除被顶号/鉴权失败留下的停连状态
+      ws.reset()
       commit('SET_TOKEN', token)
       commit('SET_USER_INFO', userInfo)
       commit('SET_LOGIN', true)
