@@ -2,9 +2,9 @@
 const { Client } = require('ssh2');
 const fs = require('fs');
 
-const HOST = '139.196.185.197';
+const HOST = process.env.DEPLOY_HOST || 'YOUR_SERVER_IP';
 const KEY = process.env.USERPROFILE + '/.ssh/claude.pem';
-const REMOTE_ROOT = '/www/wwwroot/139.196.185.197_7070/doo';
+const REMOTE_ROOT = process.env.DEPLOY_ROOT || `/www/wwwroot/${HOST}_7070/doo`;
 
 const SQL_PHP = `<?php
 require "config/Database.php";

@@ -19,10 +19,10 @@ const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
 
-const HOST = '139.196.185.197';
+const HOST = process.env.DEPLOY_HOST || 'YOUR_SERVER_IP';
 const SSHPORT = 2341;
 const KEY = process.env.USERPROFILE + '/.ssh/claude.pem';
-const REMOTE_ROOT = '/www/wwwroot/139.196.185.197_7070/doo';
+const REMOTE_ROOT = process.env.DEPLOY_ROOT || `/www/wwwroot/${HOST}_7070/doo`;
 const LOCAL_TAR = path.join(__dirname, 'admin-vue-dist.tar.gz');
 const DIST_DIR = path.join(__dirname, 'admin-vue-dist');
 const PHP_FILES = ['admin_api_docs.php', 'v2/admin_api_docs.php'];

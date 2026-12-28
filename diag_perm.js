@@ -1,9 +1,9 @@
 ﻿
 const { Client } = require('ssh2');
 const fs = require('fs');
-const HOST = '139.196.185.197';
+const HOST = process.env.DEPLOY_HOST || 'YOUR_SERVER_IP';
 const KEY = process.env.USERPROFILE + '/.ssh/claude.pem';
-const REMOTE_ROOT = '/www/wwwroot/139.196.185.197_7070/doo';
+const REMOTE_ROOT = process.env.DEPLOY_ROOT || `/www/wwwroot/${HOST}_7070/doo`;
 const conn = new Client();
 conn.on('ready', () => {
   const PHP = '<?php require "config/Database.php"; $db = (new Database())->getConnection(); foreach ($db->query("SELECT id, name FROM permissions ORDER BY id") as $r) { echo $r["id"] . ": " . $r["name"] . PHP_EOL; } echo "--- roles ---\n"; foreach ($db->query("SELECT id, name FROM roles") as $r) { echo $r["id"] . ": " . $r["name"] . PHP_EOL; }';

@@ -8,9 +8,9 @@ const { Client } = require('ssh2');
 const fs = require('fs');
 const path = require('path');
 
-const HOST = '139.196.185.197';
+const HOST = process.env.DEPLOY_HOST || 'YOUR_SERVER_IP';
 const KEY = process.env.USERPROFILE + '/.ssh/claude.pem';
-const REMOTE_ROOT = '/www/wwwroot/139.196.185.197_7070/doo';
+const REMOTE_ROOT = process.env.DEPLOY_ROOT || `/www/wwwroot/${HOST}_7070/doo`;
 
 const PHP_FILES = [
   'admin_auth.php', 'admin_login.php', 'admin_stats.php', 'admin_feedback.php',
@@ -75,7 +75,7 @@ conn.on('ready', () => {
       console.log('--- upload done, running SQL via PHP ---');
       // 3. PHP 执行 SQL
       const b64 = Buffer.from(PHP_SQL, 'utf-8').toString('base64');
-      conn.exec(`echo ${b64} | base64 -d > /www/wwwroot/139.196.185.197_7070/doo/server/run_rbac_sql.php && cd /www/wwwroot/139.196.185.197_7070/doo/server && php run_rbac_sql.php 2>&1; rm -f /www/wwwroot/139.196.185.197_7070/doo/server/run_rbac_sql.php`, (e, s) => {
+      conn.exec(`echo ${b64} | base64 -d > ${REMOTE_ROOT}/server/run_rbac_sql.php && cd ${REMOTE_ROOT}/server && php run_rbac_sql.php 2>&1; rm -f ${REMOTE_ROOT}/server/run_rbac_sql.php`, (e, s) => {
         let o = ''; s.on('data', d => o += d); s.stderr.on('data', d => o += d);
         s.on('close', () => { console.log(o.trim()); conn.end(); });
       });

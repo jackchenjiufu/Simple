@@ -1,5 +1,6 @@
 <?php
-require '/www/wwwroot/139.196.185.197_7070/doo/server/config/Database.php';
+$deployRoot = getenv('DEPLOY_ROOT') ?: '/www/wwwroot/YOUR_SERVER_IP_7070/doo';
+require $deployRoot . '/server/config/Database.php';
 $db = (new Database())->getConnection();
 
 echo "=== content 状态分布 ===\n";

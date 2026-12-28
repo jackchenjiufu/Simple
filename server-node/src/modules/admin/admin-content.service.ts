@@ -7,7 +7,7 @@ import { HttpFail, toInt, fmtDatetime, nowDatetime } from '../auth/auth.service'
 import { AdminAuthService } from './admin-auth.service';
 
 /** 上传目录（env 覆盖，生产 7070 站点） */
-const UPLOADS_DIR = process.env.UPLOADS_DIR || '/www/wwwroot/139.196.185.197_7070/doo/server/uploads';
+const UPLOADS_DIR = process.env.UPLOADS_DIR || '/www/wwwroot/YOUR_SERVER_IP_7070/doo/server/uploads';
 
 @Injectable()
 export class AdminContentService {

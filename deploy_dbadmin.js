@@ -2,7 +2,7 @@
  * 部署 Adminer 数据库管理工具到服务器
  * 用法: node deploy_dbadmin.js [--no-auth]
  *   --no-auth  跳过 Basic Auth（不推荐，公网必须加认证）
- * 访问: http://139.196.185.197:7070/dbadmin/adminer.php
+ * 访问: http://YOUR_SERVER_IP:7070/dbadmin/adminer.php
  * 登录: 先过 Basic Auth（admin/随机密码），再用 MySQL 账号密码连接数据库
  */
 const { Client } = require('ssh2');
@@ -10,9 +10,9 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const HOST = '139.196.185.197';
+const HOST = process.env.DEPLOY_HOST || 'YOUR_SERVER_IP';
 const KEY = process.env.USERPROFILE + '/.ssh/claude.pem';
-const REMOTE_ROOT = '/www/wwwroot/139.196.185.197_7070/doo';
+const REMOTE_ROOT = process.env.DEPLOY_ROOT || `/www/wwwroot/${HOST}_7070/doo`;
 const DIR = REMOTE_ROOT + '/dbadmin';
 
 const noAuth = process.argv.includes('--no-auth');

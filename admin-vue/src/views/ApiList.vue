@@ -650,7 +650,7 @@ const filteredV2Apis = computed(() => {
 const curlExample = (row) => {
   if (!row || !row.path) return ''
   const m = (row.methods && row.methods[0]) || 'GET'
-  const base = 'http://139.196.185.197:7070/doo'
+  const base = 'http://YOUR_SERVER_IP:7070/doo'
   const path = row.path || ''
   const v2path = row.v2 ? '/api/v2/' + path.replace('/api/', '') : path
   const url = base + v2path

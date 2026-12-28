@@ -6,7 +6,7 @@ import { HttpFail } from '../auth/auth.service';
 import { AdminAuthService } from './admin-auth.service';
 
 /** PHP api 目录（env 覆盖，生产 7070 站点；index.php 路由表 / v2 / docs 均在该目录下） */
-const API_DIR = process.env.PHP_API_DIR || '/www/wwwroot/139.196.185.197_7070/doo/server/api';
+const API_DIR = process.env.PHP_API_DIR || '/www/wwwroot/YOUR_SERVER_IP_7070/doo/server/api';
 
 /** API 完整信息：分组 -> [name => desc]（复刻 admin_apis.php $apiDocs） */
 const API_DOCS: Record<string, Record<string, string>> = {

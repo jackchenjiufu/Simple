@@ -39,8 +39,9 @@ if ($rebuild) {
 }
 
 // 站点根(把 URL 映射到本地路径)
-$siteRoot = '/www/wwwroot/139.196.185.197_7070/doo';
-$urlPrefix = 'http://139.196.185.197:7070/doo/';
+$deployHost = getenv('DEPLOY_HOST') ?: 'YOUR_SERVER_IP';
+$siteRoot = getenv('DEPLOY_ROOT') ?: '/www/wwwroot/' . $deployHost . '_7070/doo';
+$urlPrefix = 'http://' . $deployHost . ':7070/doo/';
 
 /** URL -> 本地文件路径;外部 URL 下载到 /tmp;失败返回 null */
 function resolveImage($url, $siteRoot, $urlPrefix)
