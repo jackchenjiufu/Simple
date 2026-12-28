@@ -45,7 +45,7 @@
 ├── server-node/            # V3 后端（NestJS 10 + TypeScript + mysql2）
 ├── server-monitor/         # 零依赖服务器监控看板（node server.js）
 ├── io-service/             # 汇控 Modbus TCP → HTTP 网关（Python 标准库，无第三方依赖）
-├── websocket/ws-server.js  # 独立 WebSocket 推送服务（Node，端口 1884 / 1885）
+├── websocket/              # 独立 WebSocket 推送服务（ws-server.js，端口 1884 / 1885，详见 websocket/README.md）
 ├── app-landing/            # 静态 App 下载落地页与图标生成工作文件
 ├── probe-pcb/              # 探针监控板 PCB 设计资料（设计文档、生成脚本、输出）
 ├── build/                  # APK / wgt 打包与内网同步脚本（依赖本机 HBuilderX 离线 SDK）
@@ -143,7 +143,7 @@ PORT=9000 node server.js    # 指定端口
 | 目录 | 说明 | 运行方式 |
 |------|------|----------|
 | `io-service/` | 汇控 4 入 4 出数字量模块的 Modbus TCP → HTTP 网关（Python 3 标准库，无第三方依赖），供 App 监控页「开关控制」调用 | `python3 io_service.py`，环境变量 `IO_HOST` / `IO_PORT` / `LISTEN_PORT`（默认 8097）/ `IO_TOKEN` 等，详见 [`io-service/README.md`](io-service/README.md) |
-| `websocket/ws-server.js` | 独立 WebSocket 推送服务（`ws` + `mysql2`），WS 端口 1884、API 端口 1885；App 端未接入，私聊走轮询 | 需自行安装 `ws`、`mysql2`，并设置 `DB_PASS`（另支持 `DB_HOST` / `DB_USER` / `DB_NAME`）后 `node ws-server.js` |
+| `websocket/` | 独立 WebSocket 推送服务（`ws` + `mysql2`），WS 端口 1884、内部 HTTP 推送端口 1885（仅 127.0.0.1）；App 已通过 `utils/ws.js` 接入私聊实时推送，断线时退回轮询 | 见 [`websocket/README.md`](websocket/README.md)：`npm install` 后设置 `DB_PASS`（另支持 `DB_HOST` / `DB_USER` / `DB_NAME`）再 `node ws-server.js` |
 | `cloudfunctions/apiProxy/` | 微信小程序云函数代理，转发请求到线上后端 | 在微信开发者工具/云开发中部署（依赖 `wx-server-sdk`） |
 | `app-landing/` | 静态 App 下载落地页（`index.html` / `index_v3.html`）及图标生成脚本 | 静态文件，任意 Web 服务器托管 |
 
@@ -160,7 +160,7 @@ PORT=9000 node server.js    # 指定端口
 
 ## 文档
 
-- [`server-monitor/README.md`](server-monitor/README.md)、[`io-service/README.md`](io-service/README.md)：对应子服务的说明。
+- [`server-monitor/README.md`](server-monitor/README.md)、[`io-service/README.md`](io-service/README.md)、[`websocket/README.md`](websocket/README.md)：对应子服务的说明。
 - `项目架构与功能文档.md`、`方案-*.md`：历史架构设计与方案文档，以 PHP 后端时期为主（其中提到的 Capacitor、部分 API 清单等已与当前仓库不符），仅供参考。
 
 ## 响应格式

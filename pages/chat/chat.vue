@@ -67,6 +67,7 @@ import apiConfig from '../../utils/api.js';
 import config from '../../utils/config.js';
 import chatApi from '../../utils/chat-api.js';
 import reportApi from '../../utils/report-api.js';
+import ws from '../../utils/ws.js';
 
 export default {
 	data() {
@@ -89,6 +90,8 @@ export default {
 			showMore: false,
 			actionMsg: null,
 			pollTimer: null,
+			wsUnsub: null,
+			pendingWs: [],
 			peerAvatar: '',
 			myAvatar: '',
 			defaultAvatar: apiConfig.getServerUrl(config.defaultAvatar),
@@ -111,14 +114,22 @@ export default {
 			return;
 		}
 		this.loadMessages(true);
-		// 轮询新消息（5秒）
-		this.pollTimer = setInterval(() => this.pollNew(), 5000);
+		// 接入 WebSocket 推送：收到推送即时更新；连接断开时由下面的轮询兜底
+		this.wsUnsub = ws.onMessage((msg) => this.onWsMessage(msg));
+		ws.connect();
+		// 轮询新消息（5秒）：仅作 WebSocket 未连接时的降级兜底
+		this.pollTimer = setInterval(() => {
+			if (ws.isConnected()) return;
+			this.pollNew();
+		}, 5000);
 	},
 	onShow() {
+		ws.connect();
 		if (this.conversationId) chatApi.markRead(this.conversationId).catch(() => {});
 	},
 	onUnload() {
 		if (this.pollTimer) clearInterval(this.pollTimer);
+		if (this.wsUnsub) { this.wsUnsub(); this.wsUnsub = null; }
 	},
 	methods: {
 		goBack() {
@@ -152,6 +163,12 @@ export default {
 				} else {
 					this.messages = list.concat(this.messages);
 				}
+				// 合并加载期间通过 WebSocket 推送到达的消息（去重），避免被 reset 覆盖
+				if (this.pendingWs.length) {
+					const pending = this.pendingWs;
+					this.pendingWs = [];
+					pending.forEach((pm) => this.appendWsMessage(pm));
+				}
 				this.hasMore = !!data.has_more;
 				if (this.hasMore) this.page++;
 				// 滚动到底部
@@ -166,19 +183,62 @@ export default {
 		loadOlder() {
 			if (this.hasMore) this.loadMessages(false);
 		},
-		// 轮询新消息：只拉第一页对比长度
+		// 轮询新消息：拉第一页，按 id 增量合并（兼容已加载更早消息、WS 已推送的情况）
 		pollNew() {
 			if (!this.conversationId || this.loading) return;
 			chatApi.getMessages(this.conversationId, 1, 20).then((res) => {
 				const data = res.data || {};
 				const list = data.messages || [];
 				if (data.peer_blocked_me !== undefined) this.peerBlockedMe = !!data.peer_blocked_me;
-				if (list.length > this.messages.length) {
-					this.messages = list;
+				const lastId = this.messages.length ? Number(this.messages[this.messages.length - 1].id) || 0 : 0;
+				const fresh = list.filter((m) => Number(m.id) > lastId && !this.messages.some((x) => Number(x.id) === Number(m.id)));
+				if (fresh.length) {
+					this.messages = this.messages.concat(fresh);
 					setTimeout(() => { this.scrollTop = 99999; }, 100);
 					if (this.conversationId) chatApi.markRead(this.conversationId).catch(() => {});
 				}
 			}).catch(() => {});
+		},
+		// WebSocket 推送处理（chat 页只关心当前会话）
+		onWsMessage(msg) {
+			if (!msg) return;
+			if (msg.type === 'open') {
+				// 连接/重连鉴权成功：补拉一次，避免断线期间漏消息
+				this.pollNew();
+				return;
+			}
+			if (msg.type !== 'message') return;
+			const cid = parseInt(msg.conversation_id, 10) || 0;
+			const m = msg.message;
+			if (!m || !m.id) return;
+			// 只处理当前会话；首次私聊尚无 conversation_id 时按对方 userId 匹配
+			const isCurrent = (this.conversationId && cid === this.conversationId) ||
+				(!this.conversationId && Number(m.sender_id) === Number(this.peerId));
+			if (!isCurrent) return;
+			if (!this.conversationId && cid) this.conversationId = cid;
+			if (this.loading) {
+				// 列表加载中先暂存，加载完成后合并去重，避免被 reset 覆盖
+				this.pendingWs.push(m);
+				return;
+			}
+			this.appendWsMessage(m);
+		},
+		appendWsMessage(m) {
+			if (!m || !m.id) return;
+			if (this.messages.some((x) => Number(x.id) === Number(m.id))) return;
+			this.messages.push({
+				id: m.id,
+				sender_id: m.sender_id,
+				receiver_id: m.receiver_id,
+				content: m.content,
+				is_read: m.is_read || 0,
+				reported: m.reported || 0,
+				created_at: m.created_at || '',
+			});
+			setTimeout(() => { this.scrollTop = 99999; }, 100);
+			if (this.conversationId && Number(m.sender_id) !== Number(this.myUserId)) {
+				chatApi.markRead(this.conversationId).catch(() => {});
+			}
 		},
 		sendMsg() {
 			const content = this.inputText.trim();

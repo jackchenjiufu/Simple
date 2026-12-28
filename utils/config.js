@@ -33,7 +33,29 @@ const config = {
   /** 默认头像 */
   defaultAvatar: '/server/uploads/default_avatar.png',
   /** 默认封面 */
-  defaultCover: '/static/img/default-cover.png'
+  defaultCover: '/static/img/default-cover.png',
+
+  /**
+   * ---- 私聊 WebSocket 推送配置 ----
+   * 对应 websocket/ws-server.js，部署/反代说明见 websocket/README.md
+   */
+  /** 总开关：未部署 WS 服务或需要退回纯轮询时置 false */
+  wsEnabled: true,
+  /** 协议：直连用 ws；经 nginx wss 反代时改为 wss */
+  wsProtocol: 'ws',
+  /** WS 主机：留空则复用上面的 host */
+  wsHost: '',
+  /** WS 端口：ws-server 默认 1884；nginx wss 反代一般为 443 */
+  wsPort: '1884',
+  /** WS 路径：直连为 '/'；nginx 反代按实际 location 填写（如 '/doo/ws/'） */
+  wsPath: '/',
+
+  /** WebSocket 地址（开关关闭时返回空串） */
+  get wsUrl() {
+    if (!this.wsEnabled) return ''
+    const host = this.wsHost || this.host
+    return `${this.wsProtocol}://${host}:${this.wsPort}${this.wsPath}`
+  }
 }
 
 export default config
