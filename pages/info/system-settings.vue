@@ -134,7 +134,6 @@
 
 <script>
 import apiConfig from '../../utils/api.js';
-import { applyTabPermTwice } from '../../utils/perm.js';
 import { mapActions } from 'vuex';
 export default {
 	data() {
@@ -225,7 +224,6 @@ export default {
 			this.showLogoutModal = false;
 			// 身份已丢失：监控页签跟着收起来，等下次登录再按角色判定
 			uni.removeStorageSync('isSuperAdmin');
-			applyTabPermTwice();
 			uni.showToast({ title: '已退出登录', icon: 'success' });
 			setTimeout(() => uni.reLaunch({ url: '/pages/auth/login' }), 1500);
 		},

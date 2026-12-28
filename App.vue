@@ -9,7 +9,6 @@
  * 见 components/update-sheet/update-sheet.vue。
  */
 import apiConfig from './utils/api.js';
-import { applyTabPermTwice } from './utils/perm.js';
 import { compareVersion } from './utils/version.js';
 import { currentVersion, fetchUpdateInfo } from './utils/update.js';
 import { startAlertWatch } from './utils/alert-push.js';
@@ -92,14 +91,10 @@ export default {
 		});
 		this.installPendingWgt();
 		this.silentCheckWgt();
-		// 「监控」页签仅超级管理员可见
-		applyTabPermTwice();
 	},
 	onShow: function() {
 		this.installPendingWgt();
 		this.silentCheckWgt();
-		// 登录/切换账号后角色可能变化，每次回前台重新算一次
-		applyTabPermTwice();
 		// 在线时长心跳（等级成长值：每10分钟 +1）
 		this.startHeartbeat();
 		// 告警系统通知：App 自己轮询告警接口，新告警发本地通知（iOS 走不了 APNs，只能这样）
